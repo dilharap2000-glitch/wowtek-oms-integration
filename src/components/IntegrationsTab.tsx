@@ -203,20 +203,28 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
 
   const [uberSingleFeatureLoading, setUberSingleFeatureLoading] = useState<string | null>(null);
   const [uberSingleFeatureResult, setUberSingleFeatureResult] = useState<any | null>(null);
+  const [confirmRemoveIntegration, setConfirmRemoveIntegration] = useState(false);
 
   const handleRunUberSingleFeature = async (
     feature:
       | 'store_status'
       | 'stores_list'
       | 'set_store_online'
+      | 'set_store_paused'
       | 'update_prep_time'
+      | 'get_integration'
       | 'activate_integration'
       | 'update_integration'
+      | 'remove_integration'
       | 'get_order'
+      | 'update_dmc'
+      | 'update_ready_time'
+      | 'resolve_fulfillment'
   ) => {
     setUberSingleFeatureLoading(feature);
     setUberSandboxError(null);
     setUberSingleFeatureResult(null);
+    setConfirmRemoveIntegration(false);
 
     try {
       const res = await fetch('/api/ubereats/validation', {
@@ -226,6 +234,7 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
           feature,
           storeId: uberSandboxStoreId.trim() || undefined,
           orderId: uberSandboxOrderId.trim() || undefined,
+          integrator_store_id: uberSandboxIntegrationId.trim() || undefined,
         }),
       });
       const data = await res.json();
@@ -1950,12 +1959,17 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
             {(
               [
                 { key: 'activate_integration', label: 'Activate Integration (POS)' },
+                { key: 'get_integration', label: 'Get Integration (POS)' },
                 { key: 'update_integration', label: 'Update Integration (PATCH)' },
                 { key: 'store_status', label: 'Store Status' },
                 { key: 'stores_list', label: 'Stores List' },
                 { key: 'set_store_online', label: 'Set Store Online' },
+                { key: 'set_store_paused', label: 'Set Store Paused' },
                 { key: 'update_prep_time', label: 'Update Prep Time' },
                 { key: 'get_order', label: 'Get Order' },
+                { key: 'update_dmc', label: 'Update DMC (1 Rider)' },
+                { key: 'update_ready_time', label: 'Update Ready Time' },
+                { key: 'resolve_fulfillment', label: 'Resolve Fulfillment' },
               ] as const
             ).map((btn) => (
               <button
@@ -1968,6 +1982,36 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
                 {uberSingleFeatureLoading === btn.key ? 'Running...' : btn.label}
               </button>
             ))}
+
+            {!confirmRemoveIntegration ? (
+              <button
+                type="button"
+                disabled={Boolean(uberSingleFeatureLoading)}
+                onClick={() => setConfirmRemoveIntegration(true)}
+                className="px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-700/50 transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                Remove Integration (DELETE)
+              </button>
+            ) : (
+              <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/70 border border-rose-300 dark:border-rose-700 text-[11px]">
+                <span className="text-rose-700 dark:text-rose-300 font-medium">Confirm DELETE pos_data?</span>
+                <button
+                  type="button"
+                  disabled={Boolean(uberSingleFeatureLoading)}
+                  onClick={() => handleRunUberSingleFeature('remove_integration')}
+                  className="px-2 py-0.5 rounded bg-rose-600 text-white font-semibold cursor-pointer"
+                >
+                  Confirm
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmRemoveIntegration(false)}
+                  className="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] text-[var(--text-secondary)] cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
           </div>
         </form>
 

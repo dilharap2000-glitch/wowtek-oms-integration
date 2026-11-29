@@ -108,6 +108,18 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   const [restockSuccessMsg, setRestockSuccessMsg] = React.useState<string | null>(null);
 
   const [orderActionLoading, setOrderActionLoading] = React.useState<string | null>(null);
+  const [uberFulfillmentBusy, setUberFulfillmentBusy] = React.useState<string | null>(null);
+  const [dmcDraft, setDmcDraft] = React.useState<number>(1);
+  const [fulfillmentDraft, setFulfillmentDraft] = React.useState<{
+    itemIndex: number;
+    itemId: string;
+    instanceId?: string;
+    itemTitle: string;
+    actionType: 'REMOVE_ITEM' | 'ADJUST_ITEM' | 'REPLACE_FOR_ME';
+    availableQty: number;
+    substituteId: string;
+    substituteTitle: string;
+  } | null>(null);
   const [orderActionToast, setOrderActionToast] = React.useState<{ message: string; isError: boolean } | null>(null);
   const [orderFilterTab, setOrderFilterTab] = React.useState<'ALL' | 'NEW' | 'PREPARING' | 'READY' | 'DONE'>('ALL');
   const [orderSearch, setOrderSearch] = React.useState('');
@@ -482,6 +494,94 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       setOrderActionLoading((curr) =>
         curr === `${targetOrderId}-${normalizedAction}` ? null : curr
       );
+    }
+  };
+
+  const handleUberFulfillmentAction = async (
+    order: any,
+    payload: {
+      action: 'get_order' | 'update_dmc' | 'update_ready_time' | 'resolve_fulfillment_issues';
+      delivery_partner_count?: number;
+      addMinutes?: number;
+      fulfillment_issues?: Array<Record<string, unknown>>;
+    }
+  ) => {
+    const targetOrderId = String(
+      order?.uberOrderId ||
+        order?.uber_order_id ||
+        order?.rawPayload?.meta?.resource_id ||
+        order?.rawPayload?.order?.id ||
+        order?.orderId ||
+        order?.id ||
+        ''
+    ).trim();
+    if (!targetOrderId) {
+      setOrderActionToast({
+        message: 'Uber Eats UUID is missing for this order.',
+        isError: true,
+      });
+      return false;
+    }
+
+    setUberFulfillmentBusy(payload.action);
+    try {
+      const res = await fetch('/api/ubereats/fulfillment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId: targetOrderId, ...payload }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        const errMsg = data?.error || `Uber Eats returned HTTP ${res.status}`;
+        setOrderActionToast({
+          message: `Uber Eats Error (${res.status}): ${errMsg}`,
+          isError: true,
+        });
+        setTimeout(() => setOrderActionToast(null), 6500);
+        return false;
+      }
+
+      if (payload.action === 'update_dmc' && payload.delivery_partner_count) {
+        setSelectedUberOrder((prev) =>
+          prev ? ({ ...prev, deliveryPartnerCount: payload.delivery_partner_count } as Order) : prev
+        );
+      } else if (payload.action === 'update_ready_time' && data?.readyForPickupTime) {
+        setSelectedUberOrder((prev) =>
+          prev ? ({ ...prev, readyForPickupTime: data.readyForPickupTime } as Order) : prev
+        );
+      } else if (payload.action === 'get_order' && Array.isArray(data?.items)) {
+        setSelectedUberOrder((prev) =>
+          prev
+            ? ({
+                ...prev,
+                items: data.items,
+                grossTotal: data.grossTotal ?? prev.grossTotal,
+                status: data.status || prev.status,
+              } as Order)
+            : prev
+        );
+      } else if (payload.action === 'resolve_fulfillment_issues') {
+        setFulfillmentDraft(null);
+      }
+
+      void fetchOrders(true);
+      void onRefreshLiveSync?.();
+
+      setOrderActionToast({
+        message: data?.message || 'Synced cleanly with Uber Eats.',
+        isError: false,
+      });
+      setTimeout(() => setOrderActionToast(null), 4500);
+      return true;
+    } catch (err: unknown) {
+      setOrderActionToast({
+        message: err instanceof Error ? err.message : 'Network error calling fulfillment endpoint.',
+        isError: true,
+      });
+      setTimeout(() => setOrderActionToast(null), 6000);
+      return false;
+    } finally {
+      setUberFulfillmentBusy(null);
     }
   };
 
@@ -1545,18 +1645,33 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       {/* Uber Eats Order Action Modal */}
       {selectedUberOrder && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 dark:bg-black/80 backdrop-blur-sm">
-          <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl max-w-md w-full p-6 shadow-2xl relative">
+          <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl max-w-lg w-full p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)]">
               <div className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
                 <h3 className="text-sm font-bold text-[var(--text-primary)]">Uber Eats Order Dispatcher</h3>
               </div>
-              <button
-                onClick={() => setSelectedUberOrder(null)}
-                className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] p-1 rounded-lg hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={Boolean(uberFulfillmentBusy)}
+                  onClick={() => handleUberFulfillmentAction(selectedUberOrder, { action: 'get_order' })}
+                  className="px-2 py-1 rounded-lg text-[10px] font-medium bg-[var(--bg-subtle)] hover:bg-[var(--border-subtle)] text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                  title="Sync latest items & state via GET /v2/eats/order"
+                >
+                  <RefreshCw className={`w-3 h-3 ${uberFulfillmentBusy === 'get_order' ? 'animate-spin' : ''}`} />
+                  <span>Sync v2</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setFulfillmentDraft(null);
+                    setSelectedUberOrder(null);
+                  }}
+                  className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] p-1 rounded-lg hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             <div className="mt-4 space-y-2.5 text-xs text-[var(--text-primary)]">
@@ -1591,12 +1706,235 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                   {getRawUberOrderStatus(selectedUberOrder) || 'PENDING_ACCEPTANCE'}
                 </span>
               </div>
+              {selectedUberOrder.liveOrderEditSummary && (
+                <div className="p-2 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-700/40 text-[11px] text-amber-800 dark:text-amber-300">
+                  {selectedUberOrder.liveOrderEditSummary}
+                </div>
+              )}
               <div className="flex justify-between pt-2 border-t border-[var(--border-subtle)]">
                 <span className="text-[var(--text-secondary)]">Gross Total:</span>
                 <span className="font-mono font-bold text-[var(--text-primary)] text-sm">
                   Rs. {selectedUberOrder.grossTotal?.toLocaleString()}
                 </span>
               </div>
+            </div>
+
+            {/* Retail Fulfillment, DMC & Ready Time Controls */}
+            <div className="mt-4 pt-3 border-t border-[var(--border-subtle)] space-y-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] text-[var(--text-secondary)]">Riders (DMC):</span>
+                  <select
+                    value={dmcDraft}
+                    onChange={(e) => setDmcDraft(Number(e.target.value) || 1)}
+                    className="px-2 py-1 rounded-md bg-[var(--bg-app)] border border-[var(--border-subtle)] text-[11px] font-mono"
+                  >
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={Boolean(uberFulfillmentBusy)}
+                    onClick={() =>
+                      handleUberFulfillmentAction(selectedUberOrder, {
+                        action: 'update_dmc',
+                        delivery_partner_count: dmcDraft,
+                      })
+                    }
+                    className="px-2 py-1 rounded-md text-[10px] font-semibold bg-[var(--bg-subtle)] hover:bg-[var(--border-subtle)] text-[var(--text-primary)] cursor-pointer disabled:opacity-50"
+                  >
+                    {uberFulfillmentBusy === 'update_dmc' ? 'Saving...' : 'Set DMC'}
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  <span className="text-[11px] text-[var(--text-secondary)]">Ready in:</span>
+                  {[10, 15, 20].map((mins) => (
+                    <button
+                      key={mins}
+                      type="button"
+                      disabled={Boolean(uberFulfillmentBusy)}
+                      onClick={() =>
+                        handleUberFulfillmentAction(selectedUberOrder, {
+                          action: 'update_ready_time',
+                          addMinutes: mins,
+                        })
+                      }
+                      className="px-2 py-1 rounded-md text-[10px] font-mono bg-[var(--bg-subtle)] hover:bg-[var(--border-subtle)] text-[var(--text-primary)] cursor-pointer disabled:opacity-50"
+                    >
+                      +{mins}m
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {(selectedUberOrder.items || []).length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                    Retail Item Fulfillment (Out of Stock / Adjust / Substitute)
+                  </div>
+                  <div className="space-y-1 max-h-36 overflow-y-auto pr-1">
+                    {(selectedUberOrder.items || []).map((it, idx) => {
+                      const itemId = String(it.uberItemId || it.sku || `item-${idx + 1}`);
+                      return (
+                        <div
+                          key={`${itemId}-${idx}`}
+                          className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[var(--bg-subtle)]/70 border border-[var(--border-subtle)] text-[11px]"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="font-medium text-[var(--text-primary)] truncate">
+                              {it.quantity}x {it.name}
+                            </div>
+                            <div className="text-[10px] font-mono text-[var(--text-secondary)] truncate">
+                              ID: {itemId}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFulfillmentDraft({
+                                itemIndex: idx,
+                                itemId,
+                                instanceId: it.uberInstanceId,
+                                itemTitle: it.name,
+                                actionType: 'REMOVE_ITEM',
+                                availableQty: Math.max(0, (it.quantity || 1) - 1),
+                                substituteId: '',
+                                substituteTitle: '',
+                              })
+                            }
+                            className="px-2 py-1 rounded text-[10px] font-medium bg-[var(--bg-surface)] hover:bg-[var(--border-subtle)] border border-[var(--border-subtle)] text-[var(--text-primary)] cursor-pointer shrink-0"
+                          >
+                            Resolve Issue
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {fulfillmentDraft && (
+                    <div className="p-2.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] space-y-2 text-[11px]">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-[var(--text-primary)] truncate">
+                          {fulfillmentDraft.itemTitle}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setFulfillmentDraft(null)}
+                          className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {(['REMOVE_ITEM', 'ADJUST_ITEM', 'REPLACE_FOR_ME'] as const).map((act) => (
+                          <button
+                            key={act}
+                            type="button"
+                            onClick={() => setFulfillmentDraft({ ...fulfillmentDraft, actionType: act })}
+                            className={`px-2 py-1 rounded text-[10px] font-medium border cursor-pointer ${
+                              fulfillmentDraft.actionType === act
+                                ? 'bg-[var(--accent-primary)] text-white border-[var(--accent-primary)]'
+                                : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                            }`}
+                          >
+                            {act === 'REMOVE_ITEM'
+                              ? 'Out of Stock'
+                              : act === 'ADJUST_ITEM'
+                              ? 'Partial Qty'
+                              : 'Substitute'}
+                          </button>
+                        ))}
+                      </div>
+                      {fulfillmentDraft.actionType === 'ADJUST_ITEM' && (
+                        <input
+                          type="number"
+                          min={0}
+                          value={fulfillmentDraft.availableQty}
+                          onChange={(e) =>
+                            setFulfillmentDraft({
+                              ...fulfillmentDraft,
+                              availableQty: Math.max(0, Number(e.target.value) || 0),
+                            })
+                          }
+                          placeholder="Available quantity"
+                          className="w-full px-2.5 py-1 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-mono"
+                        />
+                      )}
+                      {fulfillmentDraft.actionType === 'REPLACE_FOR_ME' && (
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <input
+                            type="text"
+                            value={fulfillmentDraft.substituteId}
+                            onChange={(e) =>
+                              setFulfillmentDraft({ ...fulfillmentDraft, substituteId: e.target.value })
+                            }
+                            placeholder="Substitute Item ID / SKU"
+                            className="px-2 py-1 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-mono"
+                          />
+                          <input
+                            type="text"
+                            value={fulfillmentDraft.substituteTitle}
+                            onChange={(e) =>
+                              setFulfillmentDraft({
+                                ...fulfillmentDraft,
+                                substituteTitle: e.target.value,
+                              })
+                            }
+                            placeholder="Substitute Name"
+                            className="px-2 py-1 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs"
+                          />
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        disabled={Boolean(uberFulfillmentBusy)}
+                        onClick={() =>
+                          handleUberFulfillmentAction(selectedUberOrder, {
+                            action: 'resolve_fulfillment_issues',
+                            fulfillment_issues: [
+                              {
+                                fulfillment_issue_type:
+                                  fulfillmentDraft.actionType === 'ADJUST_ITEM'
+                                    ? 'PARTIAL_AVAILABILITY'
+                                    : 'OUT_OF_ITEM',
+                                fulfillment_action_type: fulfillmentDraft.actionType,
+                                root_item: {
+                                  id: fulfillmentDraft.itemId,
+                                  ...(fulfillmentDraft.instanceId
+                                    ? { instance_id: fulfillmentDraft.instanceId }
+                                    : {}),
+                                  title: fulfillmentDraft.itemTitle,
+                                },
+                                ...(fulfillmentDraft.actionType === 'ADJUST_ITEM'
+                                  ? { item_availability_info: { quantity: fulfillmentDraft.availableQty } }
+                                  : {}),
+                                ...(fulfillmentDraft.actionType === 'REPLACE_FOR_ME' &&
+                                fulfillmentDraft.substituteId
+                                  ? {
+                                      item_substitute: {
+                                        id: fulfillmentDraft.substituteId,
+                                        title: fulfillmentDraft.substituteTitle || 'Substitute Item',
+                                      },
+                                    }
+                                  : {}),
+                              },
+                            ],
+                          })
+                        }
+                        className="w-full py-1.5 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white font-semibold text-xs cursor-pointer disabled:opacity-50"
+                      >
+                        {uberFulfillmentBusy === 'resolve_fulfillment_issues'
+                          ? 'Sending to Uber Eats...'
+                          : 'Submit Fulfillment Resolution'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Action Button Group */}
@@ -1631,7 +1969,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                         className="rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300 dark:hover:bg-red-500/25 px-3.5 py-2 font-semibold flex-1 cursor-pointer transition-colors text-xs inline-flex items-center justify-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
                       >
                         <X className="w-3.5 h-3.5" />
-                        <span>Cancel</span>
+                        <span>Deny / Cancel</span>
                       </button>
                     </>
                   );

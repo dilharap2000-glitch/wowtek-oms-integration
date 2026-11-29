@@ -46,6 +46,18 @@ export interface OrderItem {
   isRegistered?: boolean;
   returned?: boolean;
   returnedQty?: number;
+  uberItemId?: string;
+  uberInstanceId?: string;
+  fulfillmentIssueType?: 'OUT_OF_ITEM' | 'PARTIAL_AVAILABILITY';
+  fulfillmentActionType?: 'REMOVE_ITEM' | 'REPLACE_FOR_ME' | 'SUBSTITUTE_ME' | 'ADJUST_ITEM';
+  availableQuantity?: number;
+  substituteItem?: {
+    id: string;
+    title: string;
+    priceAmount?: number;
+    currencyCode?: string;
+  };
+  replacementPreference?: string;
 }
 
 export interface StoreMapping {
@@ -134,6 +146,16 @@ export interface Order {
   billDiscountPercent?: number;
   billDiscountType?: 'fixed' | 'percent';
   totalDiscount?: number;
+  uberOrderId?: string;
+  uber_order_id?: string;
+  uberStatus?: string;
+  uberSynced?: boolean;
+  deliveryPartnerCount?: number;
+  readyForPickupTime?: string;
+  fulfillmentStatus?: string;
+  fulfillmentIssues?: unknown[];
+  lastLiveOrderEditAt?: string;
+  liveOrderEditSummary?: string;
 }
 
 export interface CreditPaymentRecord {

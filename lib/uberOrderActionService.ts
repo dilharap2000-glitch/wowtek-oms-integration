@@ -8,14 +8,20 @@ import {
 import { connectToMongoDB } from '@/lib/mongodb';
 import {
   acceptUberEatsOrder,
+  denyUberEatsOrder,
   executeUberOrderAction,
+  getUberEatsOrderDetails,
   markUberEatsOrderReady,
   resolveUberConfigurationAsync,
+  resolveUberOrderFulfillmentIssues,
+  updateUberOrderDeliveryPartnerCount,
+  updateUberOrderReadyTime,
+  type UberFulfillmentIssueInput,
   type UberOrderAction,
   type UberOrderActionResult,
 } from '@/lib/uberClient';
 import { resolveOrderChannel } from '@/lib/orderFilters';
-import type { OrderStatus } from '@/types';
+import type { OrderItem, OrderStatus } from '@/types';
 
 const ACTION_MAP: Record<string, UberOrderAction> = {
   ACCEPT: 'ACCEPT',
@@ -24,14 +30,16 @@ const ACTION_MAP: Record<string, UberOrderAction> = {
   FOOD_READY: 'READY',
   READY_FOR_PICKUP: 'READY',
   CANCEL: 'CANCEL',
-  DENY: 'CANCEL',
   CANCELLED: 'CANCEL',
+  DENY: 'DENY',
+  DENIED: 'DENY',
 };
 
 const NEXT_STATUS_MAP: Record<UberOrderAction, OrderStatus> = {
   ACCEPT: 'ACCEPTED',
   READY: 'READY_FOR_PICKUP',
   CANCEL: 'CANCELLED',
+  DENY: 'CANCELLED',
 };
 
 // Prevent duplicate concurrent Uber API requests for the same order + action
@@ -400,6 +408,11 @@ export async function processUberOrderAction(params: {
           ? await markUberEatsOrderReady(uberOrderUuid, {
               isSandbox,
               currentStatus: previousStatus,
+            })
+          : action === 'DENY'
+          ? await denyUberEatsOrder(uberOrderUuid, {
+              reason: reasonCode,
+              isSandbox,
             })
           : await executeUberOrderAction({
               orderId: uberOrderUuid,
@@ -895,3 +908,527 @@ export async function processUberOrderAction(params: {
     }
   }
 }
+
+async function resolveUberOrderLookup(rawOrderId: string) {
+  const cleanRaw = String(rawOrderId || '').replace(/^#/, '').trim();
+  const cleanInputId = cleanRaw.replace(/^UBER-/i, '');
+  const validObjectId = ObjectId.isValid(cleanRaw) ? new ObjectId(cleanRaw) : null;
+  const candidates = Array.from(
+    new Set(
+      [
+        cleanRaw,
+        `#${cleanRaw}`,
+        cleanInputId,
+        cleanInputId.toUpperCase(),
+        `UBER-${cleanInputId.toUpperCase()}`,
+      ].filter(Boolean)
+    )
+  );
+  const query = {
+    $or: [
+      ...(validObjectId ? [{ _id: validObjectId }] : []),
+      { id: { $in: candidates } },
+      { uberOrderId: { $in: candidates } },
+      { uber_order_id: { $in: candidates } },
+      { orderId: { $in: candidates } },
+      { order_id: { $in: candidates } },
+      { external_order_id: { $in: candidates } },
+      { orderNumber: { $in: candidates } },
+      { displayId: { $in: candidates } },
+      { display_id: { $in: candidates } },
+      { short_display_id: { $in: candidates } },
+      { invoiceNumber: { $in: candidates } },
+    ],
+  };
+
+  let mongoConn: Awaited<ReturnType<typeof connectToMongoDB>> = null;
+  let primaryOrderDoc: Record<string, any> | null = null;
+  let matchedDoc: Record<string, any> | null = null;
+  let uberOrderUuid = '';
+
+  try {
+    mongoConn = await connectToMongoDB();
+    if (mongoConn) {
+      primaryOrderDoc = await mongoConn.db.collection('orders').findOne(query).catch(() => null);
+      if (primaryOrderDoc) {
+        matchedDoc = primaryOrderDoc;
+        uberOrderUuid = extractUberUuidFromRecord(primaryOrderDoc);
+      }
+      if (!matchedDoc || !uberOrderUuid) {
+        for (const colName of ['oms_orders', 'webhook_events']) {
+          const doc = await mongoConn.db.collection(colName).findOne(query).catch(() => null);
+          if (!doc) continue;
+          if (!matchedDoc) matchedDoc = doc;
+          if (!uberOrderUuid) uberOrderUuid = extractUberUuidFromRecord(doc);
+          if (matchedDoc && uberOrderUuid) break;
+        }
+      }
+    }
+  } catch {
+    // Ignore lookup error and fallback to memory store
+  }
+
+  const serverStore = getServerStore();
+  if (!matchedDoc || !uberOrderUuid) {
+    const existingLocal = serverStore.orders.find((o) => {
+      const anyO = o as any;
+      return (
+        candidates.includes(String(o.id || '')) ||
+        candidates.includes(String(o.invoiceNumber || '')) ||
+        candidates.includes(String(anyO.uberOrderId || '')) ||
+        candidates.includes(String(anyO.uber_order_id || '')) ||
+        candidates.includes(String(anyO.orderId || ''))
+      );
+    });
+    if (existingLocal) {
+      if (!matchedDoc) matchedDoc = existingLocal as Record<string, any>;
+      if (!uberOrderUuid) uberOrderUuid = extractUberUuidFromRecord(existingLocal as Record<string, any>);
+    }
+  }
+
+  if (!uberOrderUuid && cleanRaw && !isSyntheticLocalId(cleanRaw)) {
+    uberOrderUuid = cleanRaw;
+  }
+
+  const allCandidates = Array.from(
+    new Set(
+      [
+        ...candidates,
+        uberOrderUuid,
+        primaryOrderDoc?.id ? String(primaryOrderDoc.id) : '',
+        matchedDoc?.id ? String(matchedDoc.id) : '',
+      ].filter(Boolean)
+    )
+  );
+
+  const matchFilter = {
+    $or: [
+      ...(primaryOrderDoc?._id ? [{ _id: primaryOrderDoc._id }] : validObjectId ? [{ _id: validObjectId }] : []),
+      { id: { $in: allCandidates } },
+      { uberOrderId: { $in: allCandidates } },
+      { uber_order_id: { $in: allCandidates } },
+      { orderId: { $in: allCandidates } },
+      { order_id: { $in: allCandidates } },
+      { invoiceNumber: { $in: allCandidates } },
+    ],
+  };
+
+  return {
+    mongoConn,
+    primaryOrderDoc,
+    matchedDoc,
+    uberOrderUuid,
+    allCandidates,
+    matchFilter,
+  };
+}
+
+function mapUberV2Items(uberOrder: Record<string, any>): OrderItem[] {
+  const cartItems = Array.isArray(uberOrder?.cart?.items)
+    ? uberOrder.cart.items
+    : Array.isArray(uberOrder?.items)
+    ? uberOrder.items
+    : [];
+  return cartItems.map((it: any) => {
+    const unitAmtRaw =
+      it?.price?.unit_price?.amount ??
+      it?.price?.total_price?.amount ??
+      it?.unit_price ??
+      it?.price ??
+      0;
+    const numericUnit = Number(unitAmtRaw);
+    const qty = parseInt(String(it?.quantity || 1), 10) || 1;
+    const normalizedPrice =
+      it?.price?.unit_price?.amount !== undefined
+        ? numericUnit / 100
+        : it?.price?.total_price?.amount !== undefined
+        ? numericUnit / 100 / qty
+        : numericUnit || 0;
+
+    return {
+      sku: it?.external_data || it?.sku || `WT-UBR-${it?.id || 'ITEM'}`,
+      barcode: '4790000000000',
+      name: it?.title || it?.name || 'Uber Eats Item',
+      quantity: qty,
+      unitPrice: Number.isFinite(normalizedPrice) ? normalizedPrice : 0,
+      costPrice: 0,
+      isRegistered: true,
+      uberItemId: it?.id ? String(it.id) : undefined,
+      uberInstanceId: it?.instance_id ? String(it.instance_id) : undefined,
+      replacementPreference:
+        it?.fulfillment_action?.action_type || it?.special_instructions || undefined,
+    };
+  });
+}
+
+export async function syncUberOrderDetailsToDb(params: {
+  orderId: string;
+  isSandbox?: boolean;
+}) {
+  const lookup = await resolveUberOrderLookup(params.orderId);
+  if (!lookup.uberOrderUuid) {
+    return {
+      httpStatus: 400,
+      body: { ok: false, error: 'Original Uber Eats order UUID was not found for this order.' },
+    };
+  }
+
+  const uberRes = await getUberEatsOrderDetails(lookup.uberOrderUuid, {
+    isSandbox: params.isSandbox,
+  });
+
+  if (!uberRes.ok || !uberRes.data) {
+    return {
+      httpStatus: uberRes.status >= 400 && uberRes.status < 600 ? uberRes.status : 502,
+      body: {
+        ok: false,
+        uberSynced: false,
+        uberStatus: uberRes.status,
+        uberOrderId: lookup.uberOrderUuid,
+        error: uberRes.error || `Uber GET /v2/eats/order returned HTTP ${uberRes.status}`,
+        uberResponse: uberRes.uberResponse,
+      },
+    };
+  }
+
+  const payload = uberRes.data;
+  const now = new Date().toISOString();
+  const mappedItems = mapUberV2Items(payload);
+  const rawTotalCents = payload?.payment?.charges?.total?.amount;
+  const grossTotal =
+    rawTotalCents !== undefined && rawTotalCents !== null
+      ? Number(rawTotalCents) / 100
+      : mappedItems.reduce((sum, it) => sum + it.unitPrice * it.quantity, 0);
+  const feeAmount = Math.round((grossTotal * 15.4) / 100);
+  const rawState = String(payload?.current_state || '').trim().toUpperCase();
+  const mappedStatus =
+    rawState === 'CREATED' || rawState === 'OFFERED' || rawState === 'POS_CREATED'
+      ? 'PENDING_ACCEPTANCE'
+      : rawState === 'ACCEPTED' || rawState === 'IN_PROGRESS'
+      ? 'ACCEPTED'
+      : rawState === 'READY_FOR_PICKUP' || rawState === 'READY'
+      ? 'READY_FOR_PICKUP'
+      : rawState === 'DENIED' || rawState === 'CANCELLED' || rawState === 'CANCELED'
+      ? 'CANCELLED'
+      : rawState === 'FINISHED' || rawState === 'COMPLETED'
+      ? 'COMPLETED'
+      : undefined;
+
+  const currentDocStatus = String(
+    lookup.matchedDoc?.uberStatus || lookup.matchedDoc?.status || ''
+  ).toUpperCase();
+  const finalStatus =
+    mappedStatus === 'PENDING_ACCEPTANCE' &&
+    (currentDocStatus === 'ACCEPTED' || currentDocStatus === 'READY_FOR_PICKUP')
+      ? currentDocStatus
+      : mappedStatus || currentDocStatus || 'PENDING_ACCEPTANCE';
+
+  const setFields: Record<string, unknown> = {
+    uberOrderId: lookup.uberOrderUuid,
+    uber_order_id: lookup.uberOrderUuid,
+    ...(mappedItems.length > 0 ? { items: mappedItems } : {}),
+    ...(Number.isFinite(grossTotal) && grossTotal > 0
+      ? {
+          grossTotal,
+          amount: grossTotal,
+          platformFeeAmount: feeAmount,
+          netProfit: Math.max(0, grossTotal - feeAmount),
+        }
+      : {}),
+    ...(payload?.estimated_ready_for_pickup_at
+      ? { readyForPickupTime: String(payload.estimated_ready_for_pickup_at) }
+      : {}),
+    ...(payload?.cart?.fulfillment_issues
+      ? { fulfillmentIssues: payload.cart.fulfillment_issues }
+      : {}),
+    status: finalStatus,
+    uberStatus: finalStatus,
+    orderStatus: finalStatus,
+    rawPayload: payload,
+    uberSynced: true,
+    updatedAt: now,
+  };
+
+  const mongoConn = lookup.mongoConn || (await connectToMongoDB());
+  if (mongoConn) {
+    await Promise.allSettled([
+      mongoConn.db.collection('orders').updateOne(lookup.matchFilter, { $set: setFields }),
+      mongoConn.db.collection('oms_orders').updateMany(lookup.matchFilter, { $set: setFields }),
+    ]);
+  }
+
+  const serverStore = getServerStore();
+  const localMatch = serverStore.orders.find((o) =>
+    lookup.allCandidates.includes(String(o.id)) ||
+    lookup.allCandidates.includes(String((o as any).uberOrderId || ''))
+  );
+  if (localMatch) {
+    saveServerOrder({ ...localMatch, ...(setFields as any) });
+  }
+
+  broadcastLiveUpdate({
+    type: 'order_details_synced',
+    uber_order_id: lookup.uberOrderUuid,
+    status: finalStatus,
+    timestamp: now,
+  });
+
+  return {
+    httpStatus: 200,
+    body: {
+      ok: true,
+      synced: true,
+      uberOrderId: lookup.uberOrderUuid,
+      status: finalStatus,
+      items: mappedItems,
+      grossTotal,
+      order: payload,
+    },
+  };
+}
+
+export async function processUberFulfillmentResolution(params: {
+  orderId: string;
+  fulfillmentIssues: UberFulfillmentIssueInput[];
+  isSandbox?: boolean;
+}) {
+  const lookup = await resolveUberOrderLookup(params.orderId);
+  if (!lookup.uberOrderUuid) {
+    return {
+      httpStatus: 400,
+      body: { ok: false, error: 'Original Uber Eats order UUID was not found for this order.' },
+    };
+  }
+
+  const uberRes = await resolveUberOrderFulfillmentIssues(
+    lookup.uberOrderUuid,
+    params.fulfillmentIssues,
+    { isSandbox: params.isSandbox }
+  );
+
+  if (!uberRes.ok) {
+    return {
+      httpStatus: uberRes.status >= 400 && uberRes.status < 600 ? uberRes.status : 502,
+      body: {
+        ok: false,
+        uberSynced: false,
+        uberStatus: uberRes.status,
+        uberOrderId: lookup.uberOrderUuid,
+        error: uberRes.error || `Uber resolve-fulfillment-issues failed (HTTP ${uberRes.status})`,
+        uberResponse: uberRes.uberResponse,
+      },
+    };
+  }
+
+  const now = new Date().toISOString();
+  const setFields = {
+    fulfillmentStatus: 'RESOLUTION_SUBMITTED',
+    fulfillmentIssues: params.fulfillmentIssues,
+    uberOrderId: lookup.uberOrderUuid,
+    uber_order_id: lookup.uberOrderUuid,
+    updatedAt: now,
+  };
+
+  const mongoConn = lookup.mongoConn || (await connectToMongoDB());
+  if (mongoConn) {
+    await Promise.allSettled([
+      mongoConn.db.collection('orders').updateOne(lookup.matchFilter, { $set: setFields }),
+      mongoConn.db.collection('oms_orders').updateMany(lookup.matchFilter, { $set: setFields }),
+    ]);
+  }
+
+  const serverStore = getServerStore();
+  const localMatch = serverStore.orders.find((o) =>
+    lookup.allCandidates.includes(String(o.id)) ||
+    lookup.allCandidates.includes(String((o as any).uberOrderId || ''))
+  );
+  if (localMatch) {
+    saveServerOrder({ ...localMatch, ...(setFields as any) });
+  }
+
+  broadcastLiveUpdate({
+    type: 'order_fulfillment_updated',
+    uber_order_id: lookup.uberOrderUuid,
+    fulfillmentStatus: 'RESOLUTION_SUBMITTED',
+    timestamp: now,
+  });
+
+  return {
+    httpStatus: 200,
+    body: {
+      ok: true,
+      synced: true,
+      uberSynced: true,
+      uberOrderId: lookup.uberOrderUuid,
+      uberStatus: uberRes.status,
+      fulfillmentStatus: 'RESOLUTION_SUBMITTED',
+      fulfillmentIssues: params.fulfillmentIssues,
+      uberResponse: uberRes.uberResponse,
+      message: `Fulfillment resolution submitted to Uber Eats (HTTP ${uberRes.status})`,
+    },
+  };
+}
+
+export async function processUberDeliveryPartnerCount(params: {
+  orderId: string;
+  deliveryPartnerCount: number;
+  isSandbox?: boolean;
+}) {
+  const lookup = await resolveUberOrderLookup(params.orderId);
+  if (!lookup.uberOrderUuid) {
+    return {
+      httpStatus: 400,
+      body: { ok: false, error: 'Original Uber Eats order UUID was not found for this order.' },
+    };
+  }
+
+  const count = Math.trunc(Number(params.deliveryPartnerCount));
+  const uberRes = await updateUberOrderDeliveryPartnerCount(lookup.uberOrderUuid, count, {
+    isSandbox: params.isSandbox,
+  });
+
+  if (!uberRes.ok) {
+    return {
+      httpStatus: uberRes.status >= 400 && uberRes.status < 600 ? uberRes.status : 502,
+      body: {
+        ok: false,
+        uberSynced: false,
+        uberStatus: uberRes.status,
+        uberOrderId: lookup.uberOrderUuid,
+        error: uberRes.error || `Uber update-delivery-partner-count failed (HTTP ${uberRes.status})`,
+        uberResponse: uberRes.uberResponse,
+      },
+    };
+  }
+
+  const now = new Date().toISOString();
+  const setFields = {
+    deliveryPartnerCount: count,
+    uberOrderId: lookup.uberOrderUuid,
+    uber_order_id: lookup.uberOrderUuid,
+    updatedAt: now,
+  };
+
+  const mongoConn = lookup.mongoConn || (await connectToMongoDB());
+  if (mongoConn) {
+    await Promise.allSettled([
+      mongoConn.db.collection('orders').updateOne(lookup.matchFilter, { $set: setFields }),
+      mongoConn.db.collection('oms_orders').updateMany(lookup.matchFilter, { $set: setFields }),
+    ]);
+  }
+
+  const serverStore = getServerStore();
+  const localMatch = serverStore.orders.find((o) =>
+    lookup.allCandidates.includes(String(o.id)) ||
+    lookup.allCandidates.includes(String((o as any).uberOrderId || ''))
+  );
+  if (localMatch) {
+    saveServerOrder({ ...localMatch, ...(setFields as any) });
+  }
+
+  broadcastLiveUpdate({
+    type: 'order_dmc_updated',
+    uber_order_id: lookup.uberOrderUuid,
+    deliveryPartnerCount: count,
+    timestamp: now,
+  });
+
+  return {
+    httpStatus: 200,
+    body: {
+      ok: true,
+      synced: true,
+      uberSynced: true,
+      uberOrderId: lookup.uberOrderUuid,
+      uberStatus: uberRes.status,
+      deliveryPartnerCount: count,
+      uberResponse: uberRes.uberResponse,
+      message: `Delivery partner count updated to ${count} on Uber Eats (HTTP ${uberRes.status})`,
+    },
+  };
+}
+
+export async function processUberOrderReadyTime(params: {
+  orderId: string;
+  readyForPickupTime?: string;
+  addMinutes?: number;
+  isSandbox?: boolean;
+}) {
+  const lookup = await resolveUberOrderLookup(params.orderId);
+  if (!lookup.uberOrderUuid) {
+    return {
+      httpStatus: 400,
+      body: { ok: false, error: 'Original Uber Eats order UUID was not found for this order.' },
+    };
+  }
+
+  const minutesOffset = Math.max(1, Math.min(180, Number(params.addMinutes) || 15));
+  const readyTimeIso =
+    params.readyForPickupTime?.trim() ||
+    new Date(Date.now() + minutesOffset * 60_000).toISOString();
+
+  const uberRes = await updateUberOrderReadyTime(lookup.uberOrderUuid, readyTimeIso, {
+    isSandbox: params.isSandbox,
+  });
+
+  if (!uberRes.ok) {
+    return {
+      httpStatus: uberRes.status >= 400 && uberRes.status < 600 ? uberRes.status : 502,
+      body: {
+        ok: false,
+        uberSynced: false,
+        uberStatus: uberRes.status,
+        uberOrderId: lookup.uberOrderUuid,
+        error: uberRes.error || `Uber update-ready-time failed (HTTP ${uberRes.status})`,
+        uberResponse: uberRes.uberResponse,
+      },
+    };
+  }
+
+  const now = new Date().toISOString();
+  const setFields = {
+    readyForPickupTime: readyTimeIso,
+    uberOrderId: lookup.uberOrderUuid,
+    uber_order_id: lookup.uberOrderUuid,
+    updatedAt: now,
+  };
+
+  const mongoConn = lookup.mongoConn || (await connectToMongoDB());
+  if (mongoConn) {
+    await Promise.allSettled([
+      mongoConn.db.collection('orders').updateOne(lookup.matchFilter, { $set: setFields }),
+      mongoConn.db.collection('oms_orders').updateMany(lookup.matchFilter, { $set: setFields }),
+    ]);
+  }
+
+  const serverStore = getServerStore();
+  const localMatch = serverStore.orders.find((o) =>
+    lookup.allCandidates.includes(String(o.id)) ||
+    lookup.allCandidates.includes(String((o as any).uberOrderId || ''))
+  );
+  if (localMatch) {
+    saveServerOrder({ ...localMatch, ...(setFields as any) });
+  }
+
+  broadcastLiveUpdate({
+    type: 'order_ready_time_updated',
+    uber_order_id: lookup.uberOrderUuid,
+    readyForPickupTime: readyTimeIso,
+    timestamp: now,
+  });
+
+  return {
+    httpStatus: 200,
+    body: {
+      ok: true,
+      synced: true,
+      uberSynced: true,
+      uberOrderId: lookup.uberOrderUuid,
+      uberStatus: uberRes.status,
+      readyForPickupTime: readyTimeIso,
+      uberResponse: uberRes.uberResponse,
+      message: `Ready-for-pickup time updated on Uber Eats (HTTP ${uberRes.status})`,
+    },
+  };
+}
+

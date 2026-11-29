@@ -1,10 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
+  acceptUberEatsOrder,
+  activateUberStoreIntegration,
+  denyUberEatsOrder,
   getUberAccessTokenAttempt,
   getUberCredentialState,
+  getUberEatsOrderDetails,
+  getUberStoreIntegrationDetails,
+  getUberStoreStatus,
+  markUberEatsOrderReady,
+  removeUberStoreIntegration,
   resolveUberConfigurationAsync,
   resolveUberEnvironment,
-} from '@/lib/uberToken';
+  resolveUberOrderFulfillmentIssues,
+  setUberStoreStatus,
+  updateUberOrderDeliveryPartnerCount,
+  updateUberOrderReadyTime,
+  updateUberStoreIntegration,
+  updateUberStorePrepTime,
+  type UberApiCallResult,
+  type UberFulfillmentIssueInput,
+} from '@/lib/uberClient';
 
 const DEFAULT_STORE_ID = (
   process.env.UBER_STORE_ID ||
@@ -60,7 +76,11 @@ async function runSingleFeatureValidation(body: {
   order_id?: string;
   host?: string;
   integrator_store_id?: string;
+  integrator_brand_id?: string;
   default_prep_time?: number;
+  delivery_partner_count?: number;
+  ready_for_pickup_time?: string;
+  fulfillment_issues?: UberFulfillmentIssueInput[];
   environment?: 'sandbox' | 'production';
 }) {
   const resolved = await resolveUberConfigurationAsync(
@@ -69,150 +89,202 @@ async function runSingleFeatureValidation(body: {
   const feature = String(body.feature || 'store_status').trim();
   const storeId = String(body.storeId || body.store_id || resolved.storeId || DEFAULT_STORE_ID).trim();
   const orderId = String(body.orderId || body.order_id || '').trim();
-  const requestedHost = String(body.host || '').trim().replace(/\/+$/, '');
-
-  const isTestPing = feature === 'test_ping';
+  const integratorStoreId = (body.integrator_store_id || 'WOWTEK-CENTRAL-HUB').trim();
+  const integratorBrandId = (body.integrator_brand_id || 'WOWTEK-OMS').trim();
   const targetEnv = body.environment ? resolveUberEnvironment(body.environment === 'sandbox') : resolved.env;
   const targetSandbox = targetEnv === 'sandbox';
+  const preferredHost = String(body.host || '').trim().replace(/\/+$/, '') || undefined;
 
-  const host = targetSandbox
-    ? requestedHost && /sandbox|test-api/i.test(requestedHost)
-      ? requestedHost
-      : resolved.baseUrl
-    : resolved.baseUrl;
-
-  const auth = await getUberAccessTokenAttempt(targetSandbox, {
-    forceRefresh: isTestPing,
-  });
-  if (!auth.ok || !auth.token) {
-    const errStatus = auth.status || 401;
-    return NextResponse.json(
-      {
-        ok: false,
-        status: errStatus,
-        oauthOk: false,
-        error: 'Failed to get Uber OAuth token',
-        reason: auth.error,
-        environment: auth.env || targetEnv,
-        tokenUrl: auth.tokenUrl,
-        baseUrl: auth.baseUrl,
-        hasCredentials: auth.hasCredentials,
-        credentialSource: auth.credentialSource,
-        credentialPair: auth.credentialPair,
-        clientIdPreview: auth.clientIdPreview,
-        envOverridesMongo: auth.envOverridesMongo,
-        conflictWarning: auth.conflictWarning,
-        details: auth.details,
-      },
-      { status: errStatus }
-    );
+  if (feature === 'test_ping') {
+    const auth = await getUberAccessTokenAttempt(targetSandbox, { forceRefresh: true });
+    if (!auth.ok || !auth.token) {
+      const errStatus = auth.status || 401;
+      return NextResponse.json(
+        {
+          ok: false,
+          status: errStatus,
+          oauthOk: false,
+          error: 'Failed to get Uber OAuth token',
+          reason: auth.error,
+          environment: auth.env || targetEnv,
+          tokenUrl: auth.tokenUrl,
+          baseUrl: auth.baseUrl,
+          hasCredentials: auth.hasCredentials,
+          credentialSource: auth.credentialSource,
+          credentialPair: auth.credentialPair,
+          clientIdPreview: auth.clientIdPreview,
+          envOverridesMongo: auth.envOverridesMongo,
+          conflictWarning: auth.conflictWarning,
+          details: auth.details,
+        },
+        { status: errStatus }
+      );
+    }
   }
 
-  let endpoint = '';
-  let method = 'GET';
-  let payload: unknown = undefined;
+  let callRes: UberApiCallResult | null = null;
 
   if (feature === 'store_status' || feature === 'test_ping') {
-    endpoint = `${host}/v1/eats/store/${encodeURIComponent(storeId)}/status`;
-    method = 'GET';
+    callRes = await getUberStoreStatus(storeId, { isSandbox: targetSandbox, preferredHost });
   } else if (feature === 'stores_list') {
-    endpoint = `${host}/v1/eats/stores`;
-    method = 'GET';
+    const auth = await getUberAccessTokenAttempt(targetSandbox, { requiredScope: 'eats.store' });
+    if (!auth.ok || !auth.token) {
+      return NextResponse.json(
+        {
+          ok: false,
+          status: auth.status || 401,
+          oauthOk: false,
+          error: auth.error || 'Failed to get Uber OAuth token',
+          environment: auth.env || targetEnv,
+        },
+        { status: auth.status || 401 }
+      );
+    }
+    const base = preferredHost || auth.baseUrl || resolved.baseUrl;
+    const endpoint = `${base}/v1/eats/stores`;
+    const res = await fetch(endpoint, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${auth.token}`,
+        Accept: 'application/json',
+      },
+      cache: 'no-store',
+    });
+    const text = await res.text();
+    let parsed: unknown = {};
+    try {
+      parsed = text ? JSON.parse(text) : {};
+    } catch {
+      parsed = { raw: text };
+    }
+    return NextResponse.json(
+      {
+        ok: res.ok,
+        oauthOk: true,
+        status: res.status,
+        feature,
+        environment: auth.env || targetEnv,
+        storeId,
+        endpoint,
+        tokenUrl: auth.tokenUrl,
+        credentialSource: auth.credentialSource,
+        clientIdPreview: auth.clientIdPreview,
+        data: parsed,
+      },
+      { status: res.ok ? 200 : res.status }
+    );
   } else if (feature === 'set_store_online') {
-    endpoint = `${host}/v1/eats/store/${encodeURIComponent(storeId)}/status`;
-    method = 'POST';
-    payload = { status: 'ONLINE' };
+    callRes = await setUberStoreStatus(storeId, 'ONLINE', { isSandbox: targetSandbox, preferredHost });
   } else if (feature === 'set_store_paused') {
-    endpoint = `${host}/v1/eats/store/${encodeURIComponent(storeId)}/status`;
-    method = 'POST';
-    payload = { status: 'PAUSED' };
+    callRes = await setUberStoreStatus(storeId, 'PAUSED', {
+      isSandbox: targetSandbox,
+      preferredHost,
+      reason: 'Paused via WOWTEK OMS validation control',
+    });
   } else if (feature === 'update_prep_time') {
-    endpoint = `${host}/v1/eats/store/${encodeURIComponent(storeId)}/prep-time`;
-    method = 'POST';
-    payload = { default_prep_time: Number(body.default_prep_time) || 15 };
+    callRes = await updateUberStorePrepTime(storeId, Number(body.default_prep_time) || 15, {
+      isSandbox: targetSandbox,
+      preferredHost,
+    });
+  } else if (feature === 'get_integration') {
+    callRes = await getUberStoreIntegrationDetails(storeId, {
+      isSandbox: targetSandbox,
+      preferredHost,
+    });
   } else if (feature === 'activate_integration') {
-    endpoint = `${host}/v1/eats/stores/${encodeURIComponent(storeId)}/pos_data`;
-    method = 'POST';
-    payload = {
-      store_id: storeId,
-      integrator_store_id: body.integrator_store_id || 'WOWTEK-CENTRAL-HUB',
-      is_order_manager_enabled: true,
-      is_menu_manager_enabled: false,
-    };
+    callRes = await activateUberStoreIntegration(
+      storeId,
+      {
+        is_order_manager: true,
+        pos_integration_enabled: true,
+        integrator_store_id: integratorStoreId,
+        integrator_brand_id: integratorBrandId,
+      },
+      { isSandbox: targetSandbox, preferredHost }
+    );
   } else if (feature === 'update_integration') {
-    endpoint = `${host}/v1/eats/stores/${encodeURIComponent(storeId)}/pos_data`;
-    method = 'PATCH';
-    payload = {
-      integrator_store_id: body.integrator_store_id || 'WOWTEK-CENTRAL-HUB',
-      is_order_manager_enabled: true,
-    };
+    callRes = await updateUberStoreIntegration(
+      storeId,
+      {
+        is_order_manager: true,
+        pos_integration_enabled: true,
+        integrator_store_id: integratorStoreId,
+        integrator_brand_id: integratorBrandId,
+      },
+      { isSandbox: targetSandbox, preferredHost }
+    );
   } else if (feature === 'remove_integration') {
-    endpoint = `${host}/v1/eats/stores/${encodeURIComponent(storeId)}/pos_data`;
-    method = 'DELETE';
+    callRes = await removeUberStoreIntegration(storeId, {
+      isSandbox: targetSandbox,
+      preferredHost,
+    });
   } else if (feature === 'get_order') {
     if (!orderId) {
+      return NextResponse.json({ ok: false, error: 'orderId is required for get_order' }, { status: 400 });
+    }
+    callRes = await getUberEatsOrderDetails(orderId, { isSandbox: targetSandbox });
+  } else if (feature === 'update_dmc') {
+    if (!orderId) {
+      return NextResponse.json({ ok: false, error: 'orderId is required for update_dmc' }, { status: 400 });
+    }
+    callRes = await updateUberOrderDeliveryPartnerCount(
+      orderId,
+      Number(body.delivery_partner_count) || 1,
+      { isSandbox: targetSandbox }
+    );
+  } else if (feature === 'update_ready_time') {
+    if (!orderId) {
+      return NextResponse.json({ ok: false, error: 'orderId is required for update_ready_time' }, { status: 400 });
+    }
+    const iso = body.ready_for_pickup_time || new Date(Date.now() + 15 * 60_000).toISOString();
+    callRes = await updateUberOrderReadyTime(orderId, iso, { isSandbox: targetSandbox });
+  } else if (feature === 'resolve_fulfillment') {
+    if (!orderId) {
       return NextResponse.json(
-        { ok: false, error: 'orderId is required for get_order' },
+        { ok: false, error: 'orderId is required for resolve_fulfillment' },
         { status: 400 }
       );
     }
-    endpoint = `${host}/v2/eats/order/${encodeURIComponent(orderId)}`;
-    method = 'GET';
+    const issues: UberFulfillmentIssueInput[] =
+      Array.isArray(body.fulfillment_issues) && body.fulfillment_issues.length > 0
+        ? body.fulfillment_issues
+        : [
+            {
+              fulfillment_issue_type: 'OUT_OF_ITEM',
+              fulfillment_action_type: 'REMOVE_ITEM',
+              root_item: { id: 'validation-item-1' },
+            },
+          ];
+    callRes = await resolveUberOrderFulfillmentIssues(orderId, issues, {
+      isSandbox: targetSandbox,
+    });
   } else {
-    return NextResponse.json(
-      { ok: false, error: `Unknown feature: ${feature}` },
-      { status: 400 }
-    );
+    return NextResponse.json({ ok: false, error: `Unknown feature: ${feature}` }, { status: 400 });
   }
 
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 12000);
+  const httpStatus = callRes.ok
+    ? 200
+    : callRes.status >= 400 && callRes.status < 600
+    ? callRes.status
+    : 502;
 
-  try {
-    const res = await fetch(endpoint, {
-      method,
-      headers: {
-        Authorization: `Bearer ${auth.token}`,
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: payload !== undefined ? JSON.stringify(payload) : undefined,
-      cache: 'no-store',
-      signal: controller.signal,
-    });
-
-    const text = await res.text();
-    let data: unknown = null;
-    try {
-      data = text ? JSON.parse(text) : {};
-    } catch {
-      data = { raw: text };
-    }
-
-    return NextResponse.json({
-      ok: res.ok,
-      oauthOk: true,
-      status: res.status,
+  return NextResponse.json(
+    {
+      ok: callRes.ok,
+      oauthOk: callRes.status !== 401 && callRes.status !== 403,
+      status: callRes.status,
       feature,
-      environment: auth.env || targetEnv,
+      environment: callRes.env || targetEnv,
       storeId,
-      endpoint,
-      tokenUrl: auth.tokenUrl,
-      credentialSource: auth.credentialSource,
-      credentialPair: auth.credentialPair,
-      clientIdPreview: auth.clientIdPreview,
-      envOverridesMongo: auth.envOverridesMongo,
-      conflictWarning: auth.conflictWarning,
-      data,
-    });
-  } catch (err: unknown) {
-    return NextResponse.json(
-      { ok: false, oauthOk: true, error: err instanceof Error ? err.message : 'Unknown error' },
-      { status: 500 }
-    );
-  } finally {
-    clearTimeout(timeoutId);
-  }
+      endpoint: callRes.url,
+      tokenUrl: callRes.tokenUrl,
+      credentialSource: callRes.credentialSource,
+      clientIdPreview: callRes.clientIdPreview,
+      error: callRes.error,
+      data: callRes.data ?? callRes.uberResponse,
+    },
+    { status: httpStatus }
+  );
 }
 
 export async function runUberSandboxValidation(req: NextRequest) {
@@ -224,6 +296,11 @@ export async function runUberSandboxValidation(req: NextRequest) {
     order_id?: string;
     integration_id?: string;
     integrator_store_id?: string;
+    integrator_brand_id?: string;
+    default_prep_time?: number;
+    delivery_partner_count?: number;
+    ready_for_pickup_time?: string;
+    fulfillment_issues?: UberFulfillmentIssueInput[];
     host?: string;
     run_cancel?: boolean;
     run_deprovision?: boolean;
@@ -245,6 +322,11 @@ export async function runUberSandboxValidation(req: NextRequest) {
       order_id: body.order_id,
       host: body.host,
       integrator_store_id: body.integrator_store_id,
+      integrator_brand_id: body.integrator_brand_id,
+      default_prep_time: body.default_prep_time,
+      delivery_partner_count: body.delivery_partner_count,
+      ready_for_pickup_time: body.ready_for_pickup_time,
+      fulfillment_issues: body.fulfillment_issues,
       environment: body.environment,
     });
   }
@@ -277,113 +359,62 @@ export async function runUberSandboxValidation(req: NextRequest) {
     body.integration_id ||
     'WOWTEK-CENTRAL-HUB'
   ).trim();
+  const integratorBrandId = (body.integrator_brand_id || 'WOWTEK-OMS').trim();
   const runCancel = Boolean(body.run_cancel);
   const runDeprovision = Boolean(body.run_deprovision);
 
-  const headers: HeadersInit = {
-    Authorization: `Bearer ${auth.token}`,
-    'Content-Type': 'application/json',
+  const results: UberSandboxTestResult[] = [];
+  const pushResult = (feature: string, method: string, path: string, res: { ok: boolean; status: number; uberResponse?: unknown; data?: unknown; error?: string }) => {
+    results.push({
+      feature,
+      method,
+      path,
+      status: res.status,
+      ok: res.ok,
+      response: res.data ?? res.uberResponse,
+      ...(res.error ? { error: res.error } : {}),
+    });
   };
 
-  const results: UberSandboxTestResult[] = [];
-
-  async function callUber(
-    feature: string,
-    method: string,
-    path: string,
-    payload?: unknown
-  ) {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 10000);
-
-    try {
-      const res = await fetch(`${baseUrl}${path}`, {
-        method,
-        headers,
-        body: payload !== undefined ? JSON.stringify(payload) : undefined,
-        signal: controller.signal,
-      });
-
-      clearTimeout(timeoutId);
-
-      const text = await res.text();
-      let parsed: unknown = text;
-      try {
-        parsed = text ? JSON.parse(text) : null;
-      } catch {
-        // plain text response
-      }
-
-      results.push({
-        feature,
-        method,
-        path,
-        status: res.status,
-        ok: res.ok,
-        response: parsed,
-      });
-    } catch (err: unknown) {
-      clearTimeout(timeoutId);
-      results.push({
-        feature,
-        method,
-        path,
-        status: err instanceof Error && err.name === 'AbortError' ? 'TIMEOUT' : 'NETWORK_ERROR',
-        ok: false,
-        error: err instanceof Error ? err.message : 'Unknown error',
-      });
-    }
-  }
-
-  // 1. Store & Integration Endpoints
   if (storeId) {
-    await callUber(
-      'Retrieve Store Status',
-      'GET',
-      `/v1/eats/store/${encodeURIComponent(storeId)}/status`
-    );
-
-    await callUber('Set Store Status', 'POST', `/v1/eats/store/${encodeURIComponent(storeId)}/status`, {
-      status: 'ONLINE',
-    });
-
-    await callUber(
-      'Update Prep Time',
-      'POST',
-      `/v1/eats/store/${encodeURIComponent(storeId)}/prep-time`,
-      {
-        default_prep_time: 15,
-      }
-    );
-
-    await callUber(
+    const encStore = encodeURIComponent(storeId);
+    pushResult('Retrieve Store Status', 'GET', `/v1/eats/store/${encStore}/status`, await getUberStoreStatus(storeId, { isSandbox: targetSandbox, preferredHost: baseUrl }));
+    pushResult('Set Store Status', 'POST', `/v1/eats/store/${encStore}/status`, await setUberStoreStatus(storeId, 'ONLINE', { isSandbox: targetSandbox, preferredHost: baseUrl }));
+    pushResult('Update Prep Time', 'POST', `/v1/eats/store/${encStore}/prep-time`, await updateUberStorePrepTime(storeId, 15, { isSandbox: targetSandbox, preferredHost: baseUrl }));
+    pushResult(
       'Activate Integration',
       'POST',
-      `/v1/eats/stores/${encodeURIComponent(storeId)}/pos_data`,
-      {
-        store_id: storeId,
-        integrator_store_id: integratorStoreId,
-        is_order_manager_enabled: true,
-        is_menu_manager_enabled: false,
-      }
+      `/v1/eats/stores/${encStore}/pos_data`,
+      await activateUberStoreIntegration(
+        storeId,
+        {
+          is_order_manager: true,
+          pos_integration_enabled: true,
+          integrator_store_id: integratorStoreId,
+          integrator_brand_id: integratorBrandId,
+        },
+        { isSandbox: targetSandbox, preferredHost: baseUrl }
+      )
     );
-
-    await callUber(
+    pushResult('Get Integration Details', 'GET', `/v1/eats/stores/${encStore}/pos_data`, await getUberStoreIntegrationDetails(storeId, { isSandbox: targetSandbox, preferredHost: baseUrl }));
+    pushResult(
       'Update Integration Details',
       'PATCH',
-      `/v1/eats/stores/${encodeURIComponent(storeId)}/pos_data`,
-      {
-        integrator_store_id: integratorStoreId,
-        is_order_manager_enabled: true,
-      }
+      `/v1/eats/stores/${encStore}/pos_data`,
+      await updateUberStoreIntegration(
+        storeId,
+        {
+          is_order_manager: true,
+          pos_integration_enabled: true,
+          integrator_store_id: integratorStoreId,
+          integrator_brand_id: integratorBrandId,
+        },
+        { isSandbox: targetSandbox, preferredHost: baseUrl }
+      )
     );
 
     if (runDeprovision) {
-      await callUber(
-        'Remove Integration',
-        'DELETE',
-        `/v1/eats/stores/${encodeURIComponent(storeId)}/pos_data`
-      );
+      pushResult('Remove Integration', 'DELETE', `/v1/eats/stores/${encStore}/pos_data`, await removeUberStoreIntegration(storeId, { isSandbox: targetSandbox, preferredHost: baseUrl }));
     }
   } else {
     results.push({
@@ -396,33 +427,16 @@ export async function runUberSandboxValidation(req: NextRequest) {
     });
   }
 
-  // 2. Order Endpoints (requires active Sandbox order_id UUID)
   if (orderId) {
-    await callUber('Get Order Details', 'GET', `/v2/eats/order/${encodeURIComponent(orderId)}`);
-
-    await callUber(
-      'Accept Order',
-      'POST',
-      `/v1/eats/orders/${encodeURIComponent(orderId)}/accept_pos_order`,
-      {
-        reason: 'POS_ACCEPTED',
-      }
-    );
-
-    await callUber(
-      'Mark Order Ready',
-      'POST',
-      `/v1/delivery/order/${encodeURIComponent(orderId)}/ready`,
-      {}
-    );
+    const encOrder = encodeURIComponent(orderId);
+    pushResult('Get Order Details', 'GET', `/v2/eats/order/${encOrder}`, await getUberEatsOrderDetails(orderId, { isSandbox: targetSandbox }));
+    pushResult('Accept Order', 'POST', `/v1/eats/orders/${encOrder}/accept_pos_order`, await acceptUberEatsOrder(orderId, { isSandbox: targetSandbox }));
+    pushResult('Update Delivery Partner Count', 'POST', `/v1/delivery/order/${encOrder}/update-delivery-partner-count`, await updateUberOrderDeliveryPartnerCount(orderId, 1, { isSandbox: targetSandbox }));
+    pushResult('Update Order Ready Time', 'POST', `/v1/delivery/order/${encOrder}/update-ready-time`, await updateUberOrderReadyTime(orderId, new Date(Date.now() + 15 * 60_000).toISOString(), { isSandbox: targetSandbox }));
+    pushResult('Mark Order Ready', 'POST', `/v1/delivery/order/${encOrder}/ready`, await markUberEatsOrderReady(orderId, { isSandbox: targetSandbox }));
 
     if (runCancel) {
-      await callUber('Deny / Cancel Order', 'POST', `/v1/eats/orders/${encodeURIComponent(orderId)}/deny_pos_order`, {
-        reason: {
-          code: 'POS_NOT_READY',
-          explanation: 'Validation test cancellation',
-        },
-      });
+      pushResult('Deny / Cancel Order', 'POST', `/v1/eats/orders/${encOrder}/deny_pos_order`, await denyUberEatsOrder(orderId, { reason: 'POS_NOT_READY', explanation: 'Validation test cancellation', isSandbox: targetSandbox }));
     }
   } else {
     results.push({
