@@ -74,8 +74,17 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
     uberEatsClientId: apiConfig.uberEatsClientId || apiConfig.oauthClientId || '',
     oauthClientId: apiConfig.oauthClientId || apiConfig.uberEatsClientId || '',
     uberEatsClientSecret: '',
+    uberEatsWebhookSecret: '',
     uberEnv: apiConfig.uberEnv || 'sandbox',
     uberAuthSource: apiConfig.uberAuthSource || 'auto',
+    transExpressEnv: apiConfig.transExpressEnv || 'production',
+    transExpressAuthSource: apiConfig.transExpressAuthSource || 'auto',
+    transExpressApiUrl:
+      apiConfig.transExpressApiUrl || 'https://portal.transexpress.lk/api/orders/upload/single-auto',
+    transExpressApiKey: '',
+    transExpressEmail: apiConfig.transExpressEmail || '',
+    transExpressPassword: '',
+    transExpressDefaultCityId: apiConfig.transExpressDefaultCityId || 864,
     smsUserId: apiConfig.smsUserId || '588',
     smsAutoNotifyOrder: apiConfig.smsAutoNotifyOrder ?? true,
   });
@@ -89,8 +98,21 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
         uberEatsClientId: apiConfig.uberEatsClientId || apiConfig.oauthClientId || prev.uberEatsClientId || '',
         oauthClientId: apiConfig.oauthClientId || apiConfig.uberEatsClientId || prev.oauthClientId || '',
         uberEatsClientSecret: '',
+        uberEatsWebhookSecret: '',
         uberEnv: apiConfig.uberEnv || prev.uberEnv || 'sandbox',
         uberAuthSource: apiConfig.uberAuthSource || prev.uberAuthSource || 'auto',
+        transExpressEnv: apiConfig.transExpressEnv || prev.transExpressEnv || 'production',
+        transExpressAuthSource:
+          apiConfig.transExpressAuthSource || prev.transExpressAuthSource || 'auto',
+        transExpressApiUrl:
+          apiConfig.transExpressApiUrl ||
+          prev.transExpressApiUrl ||
+          'https://portal.transexpress.lk/api/orders/upload/single-auto',
+        transExpressApiKey: '',
+        transExpressEmail: apiConfig.transExpressEmail || prev.transExpressEmail || '',
+        transExpressPassword: '',
+        transExpressDefaultCityId:
+          apiConfig.transExpressDefaultCityId || prev.transExpressDefaultCityId || 864,
       }));
     }
   }, [apiConfig]);
@@ -107,6 +129,26 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
     defaultStoreId?: string;
   } | null>(null);
 
+  const [transExpressStatus, setTransExpressStatus] = useState<{
+    env?: string;
+    authSourceMode?: string;
+    credentialSource?: string;
+    authMode?: string;
+    uploadUrl?: string;
+    tokenConfigured?: boolean;
+    tokenPreview?: string;
+    loginConfigured?: boolean;
+    email?: string;
+    defaultCityId?: number;
+    hasCredentials?: boolean;
+    conflictWarning?: string;
+  } | null>(null);
+  const [tePingResult, setTePingResult] = useState<{
+    ok: boolean;
+    message: string;
+    details?: string;
+  } | null>(null);
+
   const refreshUberRuntimeStatus = React.useCallback(async () => {
     try {
       const res = await fetch('/api/ubereats/validation', { cache: 'no-store' });
@@ -119,9 +161,24 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
     }
   }, []);
 
+  const refreshTransExpressStatus = React.useCallback(async () => {
+    try {
+      const res = await fetch('/api/integrations/transexpress/test', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.snapshot) {
+          setTransExpressStatus(data.snapshot);
+        }
+      }
+    } catch {
+      // Ignore transient status fetch issues
+    }
+  }, []);
+
   React.useEffect(() => {
     void refreshUberRuntimeStatus();
-  }, [refreshUberRuntimeStatus]);
+    void refreshTransExpressStatus();
+  }, [refreshUberRuntimeStatus, refreshTransExpressStatus]);
   const [showSecrets, setShowSecrets] = useState<{ [key: string]: boolean }>({});
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [testingStatus, setTestingStatus] = useState<{ [key: string]: string | null }>({});
@@ -556,8 +613,60 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
     await Promise.resolve(onSaveConfig(config));
     setSavedSuccess(true);
     setUberPingResult(null);
-    await refreshUberRuntimeStatus();
+    setTePingResult(null);
+    await Promise.all([refreshUberRuntimeStatus(), refreshTransExpressStatus()]);
     setTimeout(() => setSavedSuccess(false), 3500);
+  };
+
+  const handlePingTransExpress = async () => {
+    setTestingStatus((prev) => ({ ...prev, transexpress: 'Authenticating...' }));
+    setTePingResult(null);
+    try {
+      const hasPendingToken = Boolean(config.transExpressApiKey?.trim());
+      const hasPendingPass = Boolean(config.transExpressPassword?.trim());
+      if (hasPendingToken || hasPendingPass) {
+        await Promise.resolve(onSaveConfig(config));
+        await refreshTransExpressStatus();
+      }
+      const res = await fetch('/api/integrations/transexpress/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ apiConfig: config }),
+      });
+      const data = await res.json();
+      if (data?.snapshot) {
+        setTransExpressStatus(data.snapshot);
+      }
+      if (res.ok && data?.ok) {
+        setTestingStatus((prev) => ({
+          ...prev,
+          transexpress: `Authenticated (${data.httpStatus || res.status})`,
+        }));
+        setTePingResult({
+          ok: true,
+          message: data.message || 'Trans Express authentication verified.',
+          details: data.details,
+        });
+      } else {
+        const statusLabel = data?.httpStatus || res.status || 401;
+        setTestingStatus((prev) => ({ ...prev, transexpress: `Failed (${statusLabel})` }));
+        setTePingResult({
+          ok: false,
+          message: data?.message || `Trans Express HTTP ${statusLabel}: Unauthenticated`,
+          details: data?.details,
+        });
+      }
+    } catch (err: any) {
+      setTestingStatus((prev) => ({ ...prev, transexpress: 'Network Error' }));
+      setTePingResult({
+        ok: false,
+        message: err?.message || 'Network error testing Trans Express API.',
+      });
+    } finally {
+      setTimeout(() => {
+        setTestingStatus((prev) => ({ ...prev, transexpress: null }));
+      }, 4500);
+    }
   };
 
   const handlePingUberEats = async () => {
@@ -613,6 +722,10 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
   const simulatePing = (service: string) => {
     if (service === 'ubereats') {
       void handlePingUberEats();
+      return;
+    }
+    if (service === 'transexpress') {
+      void handlePingTransExpress();
       return;
     }
     setTestingStatus((prev) => ({ ...prev, [service]: 'Testing handshake...' }));
@@ -990,6 +1103,32 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
                   </button>
                 </div>
               </div>
+
+              <div>
+                <label className="block text-[var(--text-secondary)] font-medium mb-1">
+                  Webhook Signing Secret <span className="text-[10px] font-normal opacity-75">(Optional Override)</span>
+                </label>
+                <div className="relative">
+                  <input
+                    type={showSecrets['ubrWhSec'] ? 'text' : 'password'}
+                    value={config.uberEatsWebhookSecret ?? ''}
+                    onChange={(e) => setConfig({ ...config, uberEatsWebhookSecret: e.target.value })}
+                    placeholder={
+                      config.uberEatsWebhookSecretConfigured
+                        ? 'Configured on server (defaults to Client Secret)'
+                        : 'Defaults to Client Secret unless set in Uber Webhook config'
+                    }
+                    className="w-full px-3 py-1.5 pr-9 bg-[var(--bg-app)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] font-mono text-xs focus:outline-none focus:border-[var(--accent-primary)]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => toggleShow('ubrWhSec')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  >
+                    {showSecrets['ubrWhSec'] ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -1037,7 +1176,7 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
           </div>
         </div>
 
-        {/* CARD 4: Trans Express Courier Gateway (Auto-booking active, Merchant Account ID, Waybill queue) */}
+        {/* CARD 4: Trans Express Courier Gateway */}
         <div className="p-5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-4 flex flex-col justify-between shadow-sm">
           <div className="space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)]">
@@ -1055,14 +1194,63 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
 
               <button
                 type="button"
-                onClick={() => simulatePing('transexpress')}
-                className="px-2.5 py-1 rounded bg-[var(--bg-subtle)] hover:bg-[var(--border-subtle)] text-[var(--text-primary)] text-[11px] font-medium transition-colors"
+                onClick={() => handlePingTransExpress()}
+                disabled={testingStatus['transexpress'] === 'Authenticating...'}
+                className="px-2.5 py-1 rounded bg-[var(--bg-subtle)] hover:bg-[var(--border-subtle)] text-[var(--text-primary)] text-[11px] font-medium transition-colors disabled:opacity-50"
               >
                 {testingStatus['transexpress'] || 'Test API'}
               </button>
             </div>
 
             <div className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[var(--text-secondary)] font-medium mb-1">Environment</label>
+                  <select
+                    value={config.transExpressEnv || 'production'}
+                    onChange={(e) =>
+                      setConfig({
+                        ...config,
+                        transExpressEnv: e.target.value as 'production' | 'sandbox',
+                      })
+                    }
+                    className="w-full px-3 py-1.5 bg-[var(--bg-app)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] font-mono text-xs focus:outline-none focus:border-[var(--accent-primary)]"
+                  >
+                    <option value="production">Production (Portal)</option>
+                    <option value="sandbox">Sandbox / Staging</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[var(--text-secondary)] font-medium mb-1">Credential Source</label>
+                  <select
+                    value={config.transExpressAuthSource || 'auto'}
+                    onChange={(e) =>
+                      setConfig({
+                        ...config,
+                        transExpressAuthSource: e.target.value as 'auto' | 'mongo' | 'env',
+                      })
+                    }
+                    className="w-full px-3 py-1.5 bg-[var(--bg-app)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] font-mono text-xs focus:outline-none focus:border-[var(--accent-primary)]"
+                  >
+                    <option value="auto">Auto (UI MongoDB → Vercel Env)</option>
+                    <option value="mongo">Integration UI (MongoDB)</option>
+                    <option value="env">Vercel Environment Vars</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[var(--text-secondary)] font-medium mb-1">Upload Endpoint URL</label>
+                <input
+                  type="text"
+                  value={config.transExpressApiUrl || 'https://portal.transexpress.lk/api/orders/upload/single-auto'}
+                  onChange={(e) => setConfig({ ...config, transExpressApiUrl: e.target.value })}
+                  placeholder="https://portal.transexpress.lk/api/orders/upload/single-auto"
+                  className="w-full px-3 py-1.5 bg-[var(--bg-app)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] font-mono text-xs focus:outline-none focus:border-[var(--accent-primary)]"
+                />
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[var(--text-secondary)] font-medium mb-1">Merchant Account ID</label>
@@ -1078,27 +1266,50 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-[var(--text-secondary)] font-medium mb-1">Pickup Sorting Hub</label>
+                  <label className="block text-[var(--text-secondary)] font-medium mb-1">Default City ID</label>
                   <input
-                    type="text"
-                    value={config.transExpressPickupBranch}
+                    type="number"
+                    value={config.transExpressDefaultCityId ?? 864}
                     onChange={(e) =>
-                      setConfig({ ...config, transExpressPickupBranch: e.target.value })
+                      setConfig({
+                        ...config,
+                        transExpressDefaultCityId: parseInt(e.target.value, 10) || 864,
+                      })
                     }
-                    placeholder="Colombo Borella Facility"
-                    className="w-full px-3 py-1.5 bg-[var(--bg-app)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+                    placeholder="864"
+                    className="w-full px-3 py-1.5 bg-[var(--bg-app)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] font-mono focus:outline-none focus:border-[var(--accent-primary)]"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-[var(--text-secondary)] font-medium mb-1">API Live Secret Token</label>
+                <label className="block text-[var(--text-secondary)] font-medium mb-1">Pickup Sorting Hub</label>
+                <input
+                  type="text"
+                  value={config.transExpressPickupBranch}
+                  onChange={(e) =>
+                    setConfig({ ...config, transExpressPickupBranch: e.target.value })
+                  }
+                  placeholder="Colombo Borella Facility"
+                  className="w-full px-3 py-1.5 bg-[var(--bg-app)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[var(--text-secondary)] font-medium mb-1">
+                  API Bearer Token
+                </label>
                 <div className="relative">
                   <input
                     type={showSecrets['txKey'] ? 'text' : 'password'}
-                    value={config.transExpressApiKey}
+                    value={config.transExpressApiKey || ''}
                     onChange={(e) => setConfig({ ...config, transExpressApiKey: e.target.value })}
-                    className="w-full px-3 py-1.5 pr-9 bg-[var(--bg-app)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] font-mono focus:outline-none focus:border-[var(--accent-primary)]"
+                    placeholder={
+                      config.transExpressApiKeyConfigured
+                        ? 'Stored on server (enter new token to replace)'
+                        : 'Paste Trans Express Portal Bearer token (or set TRANS_EXPRESS_API_KEY)'
+                    }
+                    className="w-full px-3 py-1.5 pr-9 bg-[var(--bg-app)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] font-mono text-xs focus:outline-none focus:border-[var(--accent-primary)]"
                   />
                   <button
                     type="button"
@@ -1109,11 +1320,88 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
                   </button>
                 </div>
               </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[var(--text-secondary)] font-medium mb-1">
+                    Portal Login Email <span className="text-[10px] font-normal opacity-75">(Optional Refresh)</span>
+                  </label>
+                  <input
+                    type="email"
+                    value={config.transExpressEmail || ''}
+                    onChange={(e) => setConfig({ ...config, transExpressEmail: e.target.value })}
+                    placeholder="logistics@store.lk"
+                    className="w-full px-3 py-1.5 bg-[var(--bg-app)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] font-mono text-xs focus:outline-none focus:border-[var(--accent-primary)]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[var(--text-secondary)] font-medium mb-1">
+                    Portal Password <span className="text-[10px] font-normal opacity-75">(Optional)</span>
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showSecrets['txPass'] ? 'text' : 'password'}
+                      value={config.transExpressPassword || ''}
+                      onChange={(e) => setConfig({ ...config, transExpressPassword: e.target.value })}
+                      placeholder={
+                        config.transExpressPasswordConfigured
+                          ? 'Stored on server'
+                          : 'Enter password'
+                      }
+                      className="w-full px-3 py-1.5 pr-9 bg-[var(--bg-app)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] font-mono text-xs focus:outline-none focus:border-[var(--accent-primary)]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => toggleShow('txPass')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    >
+                      {showSecrets['txPass'] ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
 
+          {transExpressStatus && (
+            <div className="p-2.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] text-[10px] font-mono space-y-1 text-[var(--text-secondary)]">
+              <div className="flex items-center justify-between gap-2">
+                <span>
+                  Env: <strong className="text-[var(--text-primary)]">{(transExpressStatus.env || 'production').toUpperCase()}</strong>
+                </span>
+                <span>
+                  Source: <strong className="text-[var(--text-primary)]">{transExpressStatus.credentialSource || 'none'}</strong>
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span>Mode: {transExpressStatus.authMode || 'unconfigured'}</span>
+                <span>
+                  Token: {transExpressStatus.tokenConfigured ? transExpressStatus.tokenPreview || 'Configured' : 'Missing'}
+                </span>
+              </div>
+              <div className="truncate">Endpoint: {transExpressStatus.uploadUrl}</div>
+              {transExpressStatus.conflictWarning && (
+                <div className="text-amber-700 dark:text-amber-300">{transExpressStatus.conflictWarning}</div>
+              )}
+            </div>
+          )}
+
+          {tePingResult && (
+            <div
+              className={`p-2.5 rounded-lg border text-[10px] space-y-0.5 ${
+                tePingResult.ok
+                  ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-700/50 text-emerald-800 dark:text-emerald-200'
+                  : 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-700/50 text-rose-800 dark:text-rose-200'
+              }`}
+            >
+              <div className="font-semibold">{tePingResult.message}</div>
+              {tePingResult.details && <div className="font-mono opacity-85">{tePingResult.details}</div>}
+            </div>
+          )}
+
           <div className="p-2.5 bg-[var(--bg-subtle)] border border-[var(--border-subtle)] rounded-lg text-[10px] text-[var(--text-secondary)] mt-3">
-            Waybill tracking numbers (TX-CMB-...) and 4x6-inch shipping barcodes are generated automatically.
+            Eligible paid &apos;processing&apos; WooCommerce orders auto-book waybills with Sri Lanka district routing and idempotency protection.
           </div>
         </div>
 

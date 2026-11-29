@@ -1312,6 +1312,56 @@
   ],
   "webhookEvents": [
     {
+      "id": "evt-uber-1795968464932-830",
+      "source": "ubereats",
+      "event": "orders.notification",
+      "orderId": "99999999-1111-4bcd-845d-8b0baacf9e5d",
+      "invoiceNumber": "UBER-TEST9",
+      "storeId": "ba8761b9-5679-4bcd-845d-8b0baacf9e5d",
+      "storeName": "WOW TEK1",
+      "branchName": "Central Hub",
+      "amount": 4500,
+      "status": "success",
+      "orderStatus": "PENDING_ACCEPTANCE",
+      "customerName": "Uber Customer · Colombo",
+      "customerPhone": "+94 77 123 4567",
+      "rawPayload": {
+        "event_type": "orders.notification",
+        "event_id": "evt-local-verify-001",
+        "event_time": 1795968463,
+        "meta": {
+          "resource_id": "99999999-1111-4bcd-845d-8b0baacf9e5d",
+          "status": "pos",
+          "user_id": "ba8761b9-5679-4bcd-845d-8b0baacf9e5d"
+        },
+        "order": {
+          "id": "99999999-1111-4bcd-845d-8b0baacf9e5d",
+          "display_id": "TEST9",
+          "current_state": "POS",
+          "store": {
+            "id": "ba8761b9-5679-4bcd-845d-8b0baacf9e5d",
+            "name": "WOW TEK1"
+          },
+          "cart": {
+            "items": [
+              {
+                "id": "item-1",
+                "title": "Test USB-C Hub",
+                "quantity": 1,
+                "price": {
+                  "unit_price": {
+                    "amount": 450000
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "resource_href": "https://test-api.uber.com/v2/eats/order/99999999-1111-4bcd-845d-8b0baacf9e5d"
+      },
+      "receivedAt": "2026-11-29T16:07:44.673Z"
+    },
+    {
       "id": "evt-uber-1793958412048-378",
       "source": "ubereats",
       "event": "orders.notification",
@@ -3010,6 +3060,7 @@
       "receivedAt": "2026-10-06T09:00:00.000Z"
     }
   ],
-  "lastUpdated": "2026-11-20T17:21:49.627Z",
-  "customers": []
+  "customers": [],
+  "smsLogs": [],
+  "lastUpdated": "2026-11-29T16:08:42.659Z"
 }

@@ -284,12 +284,21 @@ export default function WowtekProApp() {
         eventSource.onmessage = (event) => {
           try {
             const data = JSON.parse(event.data);
-            if (data.type === 'new_order_webhook' || data.type === 'order_saved') {
+            if (
+              data.type === 'new_order_webhook' ||
+              data.type === 'order_saved' ||
+              data.type === 'order_live_edited' ||
+              data.type === 'order_failed' ||
+              data.type === 'order_fulfillment_resolved'
+            ) {
               if (data.order) {
                 setOrders((prev) => [
                   data.order,
                   ...prev.filter(
-                    (o) => o.id !== data.order.id && o.invoiceNumber !== data.order.invoiceNumber
+                    (o) =>
+                      o.id !== data.order.id &&
+                      o.invoiceNumber !== data.order.invoiceNumber &&
+                      (!data.order.uberOrderId || o.uberOrderId !== data.order.uberOrderId)
                   ),
                 ]);
               }
@@ -311,7 +320,8 @@ export default function WowtekProApp() {
               data.type === 'webhook_event_saved' ||
               data.type === 'webhook_ping' ||
               data.type === 'webhook_error' ||
-              data.type === 'webhook_skipped'
+              data.type === 'webhook_skipped' ||
+              data.type === 'uber_store_provisioning_event'
             ) {
               if (data.event) {
                 setWebhookEvents((prev) => [
@@ -699,6 +709,50 @@ export default function WowtekProApp() {
   const handleDeleteWaybill = async (id: string) => {
     await deleteWaybill(id);
     setWaybills((prev) => prev.filter((w) => w.id !== id && w.trackingNumber !== id));
+  };
+
+  const handleRetryWaybill = async (
+    order: Order
+  ): Promise<{ ok: boolean; message?: string; error?: string }> => {
+    try {
+      const res = await fetch('/api/waybills/retry', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderId: order.id || order.invoiceNumber,
+          invoiceNumber: order.invoiceNumber,
+        }),
+      });
+      const data = await res.json();
+      if (data?.order) {
+        setOrders((prev) => [
+          data.order,
+          ...prev.filter(
+            (o) => o.id !== data.order.id && o.invoiceNumber !== data.order.invoiceNumber
+          ),
+        ]);
+      }
+      if (data?.waybill) {
+        setWaybills((prev) => [
+          data.waybill,
+          ...prev.filter(
+            (w) =>
+              w.id !== data.waybill.id && w.trackingNumber !== data.waybill.trackingNumber
+          ),
+        ]);
+      }
+      void syncServerData(true);
+      return {
+        ok: Boolean(data?.ok),
+        message: data?.message,
+        error: data?.error,
+      };
+    } catch (err: any) {
+      return {
+        ok: false,
+        error: err?.message || 'Failed to retry Trans Express booking.',
+      };
+    }
   };
 
   // Handlers for Warranty & SMS
@@ -1304,6 +1358,7 @@ export default function WowtekProApp() {
                 onTriggerTestOrder={handleTriggerTestOrder}
                 onDeleteWaybill={handleDeleteWaybill}
                 onOrderStatusSync={handleSyncOrderStatus}
+                onRetryWaybill={handleRetryWaybill}
               />
             )}
 

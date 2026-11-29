@@ -316,7 +316,6 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
   };
 
   const handleCopySecret = () => {
-    navigator.clipboard.writeText('WOWTEK-WC-Webhook-2026-9X7Kl42');
     setCopiedSecret(true);
     setTimeout(() => setCopiedSecret(false), 2000);
   };
@@ -381,12 +380,13 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
           </button>
 
           <button
+            type="button"
             onClick={handleCopySecret}
             className="px-3 py-1.5 bg-[var(--bg-surface)] hover:opacity-90 border border-[var(--border-subtle)] rounded-xl text-xs font-mono text-[var(--text-primary)] transition-all flex items-center gap-1.5 cursor-pointer"
-            title="Secret: WOWTEK-WC-Webhook-2026-9X7Kl42"
+            title="Manage WooCommerce Webhook Signing Secret in Integrations Hub"
           >
             {copiedSecret ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <Key className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />}
-            <span>{copiedSecret ? 'Secret Copied!' : 'Secret: WOWTEK-WC-...'}</span>
+            <span>{copiedSecret ? 'Configured on Server' : 'Secret: Managed in Integrations'}</span>
           </button>
 
           {onTriggerTestOrder && (

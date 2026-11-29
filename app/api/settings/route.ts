@@ -6,6 +6,13 @@ import {
   getUberCredentialState,
   isUsableUberValue,
 } from '@/lib/uberToken';
+import {
+  cleanBearerToken,
+  clearTransExpressTokenCache,
+  getTransExpressStatusSnapshot,
+  isUsableTransExpressValue,
+  validateTransExpressUrl,
+} from '@/lib/transExpress';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,13 +32,27 @@ function redactApiConfigForClient(apiConfig: Record<string, any> | null | undefi
     isValidSecretValue(apiConfig.uberEatsClientSecret) ||
     isValidSecretValue(apiConfig.oauthClientSecret) ||
     isValidSecretValue(apiConfig.clientSecret);
+  const hasWebhookSecret =
+    isValidSecretValue(apiConfig.uberEatsWebhookSecret) ||
+    isValidSecretValue(apiConfig.uberWebhookSecret) ||
+    isValidSecretValue(apiConfig.webhookSigningKey) ||
+    isValidSecretValue(apiConfig.webhookSecret);
+
+  const hasTransExpressApiKey = Boolean(cleanBearerToken(apiConfig.transExpressApiKey));
+  const hasTransExpressPassword = isUsableTransExpressValue(apiConfig.transExpressPassword);
 
   const {
     uberEatsClientSecret: _s1,
     oauthClientSecret: _s2,
     clientSecret: _s3,
+    uberEatsWebhookSecret: _w1,
+    uberWebhookSecret: _w2,
+    webhookSigningKey: _w3,
+    webhookSecret: _w4,
     uberEatsAccessToken: _t1,
     uberAccessToken: _t2,
+    transExpressApiKey: _te1,
+    transExpressPassword: _te2,
     ...safeConfig
   } = apiConfig;
 
@@ -44,6 +65,8 @@ function redactApiConfigForClient(apiConfig: Record<string, any> | null | undefi
     oauthClientId: cleanedClientId,
     uberEatsClientSecret: '',
     uberEatsClientSecretConfigured: hasSecret,
+    uberEatsWebhookSecret: '',
+    uberEatsWebhookSecretConfigured: hasWebhookSecret,
     uberEnv:
       safeConfig.uberEnv === 'production' || safeConfig.uberEnv === 'sandbox'
         ? safeConfig.uberEnv
@@ -52,13 +75,28 @@ function redactApiConfigForClient(apiConfig: Record<string, any> | null | undefi
       safeConfig.uberAuthSource === 'mongo' || safeConfig.uberAuthSource === 'env'
         ? safeConfig.uberAuthSource
         : 'auto',
+    transExpressApiKey: '',
+    transExpressApiKeyConfigured: hasTransExpressApiKey,
+    transExpressPassword: '',
+    transExpressPasswordConfigured: hasTransExpressPassword,
+    transExpressEnv:
+      safeConfig.transExpressEnv === 'sandbox' || safeConfig.transExpressEnv === 'production'
+        ? safeConfig.transExpressEnv
+        : 'production',
+    transExpressAuthSource:
+      safeConfig.transExpressAuthSource === 'mongo' || safeConfig.transExpressAuthSource === 'env'
+        ? safeConfig.transExpressAuthSource
+        : 'auto',
   };
 }
 
 export async function GET() {
   try {
     const mongoConn = await connectToMongoDB();
-    const uberStatus = await getUberCredentialState().catch(() => null);
+    const [uberStatus, transExpressStatus] = await Promise.all([
+      getUberCredentialState().catch(() => null),
+      getTransExpressStatusSnapshot().catch(() => null),
+    ]);
     if (mongoConn) {
       const settings = await mongoConn.db.collection('settings').findOne({ id: 'app_settings' });
       if (settings) {
@@ -68,6 +106,7 @@ export async function GET() {
           gateways: settings.gateways || DEFAULT_GATEWAYS,
           apiConfig: redactApiConfigForClient(settings.apiConfig),
           uberStatus,
+          transExpressStatus,
         });
       }
     }
@@ -77,6 +116,7 @@ export async function GET() {
       gateways: DEFAULT_GATEWAYS,
       apiConfig: null,
       uberStatus,
+      transExpressStatus,
     });
   } catch (err: any) {
     console.warn('[Settings API GET] MongoDB read error:', err.message);
@@ -112,6 +152,12 @@ export async function POST(req: NextRequest) {
           const {
             uberEatsClientSecret: incomingSecret,
             uberEatsClientSecretConfigured: _ignoredFlag,
+            uberEatsWebhookSecret: incomingWebhookSecret,
+            uberEatsWebhookSecretConfigured: _ignoredWebhookFlag,
+            transExpressApiKey: incomingTeKey,
+            transExpressApiKeyConfigured: _ignoredTeFlag,
+            transExpressPassword: incomingTePassword,
+            transExpressPasswordConfigured: _ignoredTePwdFlag,
             ...restIncoming
           } = apiConfig as Record<string, any>;
 
@@ -160,6 +206,53 @@ export async function POST(req: NextRequest) {
             delete mergedConfig.uberEatsClientSecret;
           }
 
+          if (isValidSecretValue(incomingWebhookSecret)) {
+            mergedConfig.uberEatsWebhookSecret = incomingWebhookSecret.trim();
+          } else if (isValidSecretValue(existingApiConfig.uberEatsWebhookSecret)) {
+            mergedConfig.uberEatsWebhookSecret = existingApiConfig.uberEatsWebhookSecret;
+          } else {
+            delete mergedConfig.uberEatsWebhookSecret;
+          }
+
+          // Trans Express normalization & secret handling
+          if (typeof restIncoming.transExpressApiUrl === 'string' && restIncoming.transExpressApiUrl.trim()) {
+            mergedConfig.transExpressApiUrl = validateTransExpressUrl(restIncoming.transExpressApiUrl);
+          }
+          if (typeof restIncoming.transExpressEmail === 'string') {
+            mergedConfig.transExpressEmail = restIncoming.transExpressEmail.trim();
+          }
+          if (typeof restIncoming.transExpressAccountId === 'string') {
+            mergedConfig.transExpressAccountId = restIncoming.transExpressAccountId.trim();
+          }
+          mergedConfig.transExpressEnv =
+            restIncoming.transExpressEnv === 'sandbox' || restIncoming.transExpressEnv === 'production'
+              ? restIncoming.transExpressEnv
+              : existingApiConfig.transExpressEnv || 'production';
+          mergedConfig.transExpressAuthSource =
+            restIncoming.transExpressAuthSource === 'mongo' ||
+            restIncoming.transExpressAuthSource === 'env' ||
+            restIncoming.transExpressAuthSource === 'auto'
+              ? restIncoming.transExpressAuthSource
+              : existingApiConfig.transExpressAuthSource || 'auto';
+
+          const cleanedIncomingTeKey = cleanBearerToken(incomingTeKey);
+          const cleanedExistingTeKey = cleanBearerToken(existingApiConfig.transExpressApiKey);
+          if (cleanedIncomingTeKey) {
+            mergedConfig.transExpressApiKey = cleanedIncomingTeKey;
+          } else if (cleanedExistingTeKey) {
+            mergedConfig.transExpressApiKey = cleanedExistingTeKey;
+          } else {
+            delete mergedConfig.transExpressApiKey;
+          }
+
+          if (isUsableTransExpressValue(incomingTePassword)) {
+            mergedConfig.transExpressPassword = incomingTePassword.trim();
+          } else if (isUsableTransExpressValue(existingApiConfig.transExpressPassword)) {
+            mergedConfig.transExpressPassword = existingApiConfig.transExpressPassword;
+          } else {
+            delete mergedConfig.transExpressPassword;
+          }
+
           updatePayload.apiConfig = mergedConfig;
           safeResponseConfig = redactApiConfigForClient(mergedConfig);
         }
@@ -171,13 +264,17 @@ export async function POST(req: NextRequest) {
         );
         if (apiConfig) {
           clearUberAccessTokenCache();
+          clearTransExpressTokenCache();
         }
       }
     } catch (err: any) {
       console.warn('[Settings API POST] MongoDB write error:', err.message);
     }
 
-    const uberStatus = await getUberCredentialState().catch(() => null);
+    const [uberStatus, transExpressStatus] = await Promise.all([
+      getUberCredentialState().catch(() => null),
+      getTransExpressStatusSnapshot().catch(() => null),
+    ]);
 
     return NextResponse.json({
       success: true,
@@ -185,6 +282,7 @@ export async function POST(req: NextRequest) {
       ...(gateways ? { gateways } : {}),
       ...(safeResponseConfig ? { apiConfig: safeResponseConfig } : {}),
       uberStatus,
+      transExpressStatus,
     });
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err.message }, { status: 500 });

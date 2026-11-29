@@ -52,14 +52,23 @@ const INITIAL_API_CONFIG: ApiIntegrationConfig = {
   uberEatsClientId: '',
   oauthClientId: '',
   uberEatsClientSecret: '',
+  uberEatsWebhookSecret: '',
   uberEnv: 'sandbox',
   uberAuthSource: 'auto',
   transExpressAccountId: 'TX-ACCT-SL-9082',
-  transExpressApiKey: 'tx_live_e9914bca88172c',
+  transExpressApiKey: '',
+  transExpressApiKeyConfigured: false,
   transExpressPickupBranch: 'Colombo Main Sorting Facility (Borella)',
+  transExpressApiUrl: 'https://portal.transexpress.lk/api/orders/upload/single-auto',
+  transExpressEnv: 'production',
+  transExpressAuthSource: 'auto',
+  transExpressEmail: '',
+  transExpressPassword: '',
+  transExpressPasswordConfigured: false,
+  transExpressDefaultCityId: 864,
   smsGatewayProvider: 'SMSlenz',
   smsUserId: '588',
-  smsApiKey: 'smslenz_live_token_77192',
+  smsApiKey: '',
   smsSenderId: 'WOWTEK',
   smsAutoNotifyWarranty: true,
   smsAutoNotifyOrder: true,
@@ -1108,7 +1117,14 @@ export async function getApiConfig(): Promise<ApiIntegrationConfig> {
         const data = await res.json();
         if (data.apiConfig) {
           const mock = initMockDb();
-          const updated = { ...INITIAL_API_CONFIG, ...data.apiConfig, uberEatsClientSecret: '' };
+          const updated = {
+            ...INITIAL_API_CONFIG,
+            ...data.apiConfig,
+            uberEatsClientSecret: '',
+            uberEatsWebhookSecret: '',
+            transExpressApiKey: '',
+            transExpressPassword: '',
+          };
           if (updated.uberEatsClientId === 'custom_oauth_client_9941' || updated.uberEatsClientId === 'uber_client_id_lk_881920') {
             updated.uberEatsClientId = '';
           }
@@ -1131,6 +1147,15 @@ export async function saveApiConfig(config: ApiIntegrationConfig): Promise<ApiIn
     uberEatsClientSecret: '',
     uberEatsClientSecretConfigured:
       Boolean(config.uberEatsClientSecret?.trim()) || Boolean(config.uberEatsClientSecretConfigured),
+    uberEatsWebhookSecret: '',
+    uberEatsWebhookSecretConfigured:
+      Boolean(config.uberEatsWebhookSecret?.trim()) || Boolean(config.uberEatsWebhookSecretConfigured),
+    transExpressApiKey: '',
+    transExpressApiKeyConfigured:
+      Boolean(config.transExpressApiKey?.trim()) || Boolean(config.transExpressApiKeyConfigured),
+    transExpressPassword: '',
+    transExpressPasswordConfigured:
+      Boolean(config.transExpressPassword?.trim()) || Boolean(config.transExpressPasswordConfigured),
   };
 
   const mock = initMockDb();
@@ -1147,7 +1172,14 @@ export async function saveApiConfig(config: ApiIntegrationConfig): Promise<ApiIn
       if (res.ok) {
         const data = await res.json();
         if (data?.apiConfig) {
-          const updated = { ...INITIAL_API_CONFIG, ...data.apiConfig, uberEatsClientSecret: '' };
+          const updated = {
+            ...INITIAL_API_CONFIG,
+            ...data.apiConfig,
+            uberEatsClientSecret: '',
+            uberEatsWebhookSecret: '',
+            transExpressApiKey: '',
+            transExpressPassword: '',
+          };
           mock.apiConfig = updated;
           persistMockDb();
           return updated;

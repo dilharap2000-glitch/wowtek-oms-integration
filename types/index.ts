@@ -126,6 +126,26 @@ export interface Order {
   waybillId?: string;
   transExpressTrackingNumber?: string;
   waybillError?: string;
+  wcOrderId?: string | number;
+  isPaid?: boolean;
+  datePaid?: string | null;
+  paymentStatus?: string;
+  transactionId?: string;
+  shippingMethod?: string;
+  shippingMethodTitle?: string;
+  courierStatus?:
+    | 'BOOKED'
+    | 'FAILED'
+    | 'COURIER_NOT_REQUIRED'
+    | 'PENDING_RETRY'
+    | 'BOOKING_IN_PROGRESS'
+    | 'INDETERMINATE_TIMEOUT';
+  courierSkipReason?: string;
+  waybillAttempts?: number;
+  waybillLastAttemptAt?: string;
+  waybillBookingRef?: string;
+  waybillLastRequestRef?: string;
+  transExpressResponse?: any;
   notes?: string;
   isPosSale?: boolean;
   baseSubtotal?: number;
@@ -291,17 +311,21 @@ export interface ProductSerialItem {
 export interface TransExpressWaybill {
   id: string;
   orderId: string;
+  wcOrderId?: string | number;
+  bookingRef?: string;
   trackingNumber: string;
   recipientName: string;
   recipientPhone: string;
   destination: string;
   district: string;
+  cityId?: number;
   codAmount: number;
   weightKg: number;
-  status: 'Queued' | 'Manifested' | 'Dispatched' | 'Out for Delivery' | 'Delivered' | 'Returned';
+  status: 'Queued' | 'Manifested' | 'Dispatched' | 'Out for Delivery' | 'Delivered' | 'Returned' | 'Failed';
   bookingDate: string;
   courierNotes: string;
   labelPrinted: boolean;
+  attemptCount?: number;
 }
 
 export interface WarrantyRecord {
@@ -352,11 +376,21 @@ export interface ApiIntegrationConfig {
   oauthClientId?: string;
   uberEatsClientSecret: string;
   uberEatsClientSecretConfigured?: boolean;
+  uberEatsWebhookSecret?: string;
+  uberEatsWebhookSecretConfigured?: boolean;
   uberEnv?: 'sandbox' | 'production';
   uberAuthSource?: 'auto' | 'mongo' | 'env';
   transExpressAccountId: string;
   transExpressApiKey: string;
+  transExpressApiKeyConfigured?: boolean;
   transExpressPickupBranch: string;
+  transExpressApiUrl?: string;
+  transExpressEnv?: 'production' | 'sandbox';
+  transExpressAuthSource?: 'auto' | 'mongo' | 'env';
+  transExpressEmail?: string;
+  transExpressPassword?: string;
+  transExpressPasswordConfigured?: boolean;
+  transExpressDefaultCityId?: number;
   smsGatewayProvider: 'SMSlenz' | 'Dialog' | 'Mobitel';
   smsUserId: string; // e.g. '588' for SMSlenz
   smsApiKey: string;
@@ -421,6 +455,8 @@ export interface WebhookEvent {
   waybillId?: string;
   waybillNumber?: string;
   waybillError?: string;
+  courierStatus?: string;
+  courierSkipReason?: string;
   transExpressResponse?: any;
   smsSent?: boolean;
   smsMessageId?: string;

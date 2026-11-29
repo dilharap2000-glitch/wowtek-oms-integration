@@ -1,6 +1,11 @@
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { broadcastLiveUpdate, saveServerWebhookEvent, saveServerOrder } from '@/lib/serverStore';
+import {
+  broadcastLiveUpdate,
+  getServerStore,
+  saveServerWebhookEvent,
+  saveServerOrder,
+} from '@/lib/serverStore';
 import { connectToMongoDB } from '@/lib/mongodb';
 import { resolveUberConfigurationAsync } from '@/lib/uberToken';
 import { WebhookEvent, Order, OrderItem } from '@/types';
@@ -22,55 +27,164 @@ export async function OPTIONS() {
   });
 }
 
-async function getCandidateWebhookSecrets(): Promise<string[]> {
+type CandidateSecretEntry = {
+  secret: string;
+  sourceLabel: string;
+};
+
+async function getCandidateWebhookSecrets(): Promise<CandidateSecretEntry[]> {
   const cfg = await resolveUberConfigurationAsync().catch(() => null);
-  const candidates = [
-    process.env.UBER_WEBHOOK_SECRET,
-    process.env.UBER_WEBHOOK_SIGNING_KEY,
-    cfg?.clientSecret,
-    process.env.UBER_SANDBOX_CLIENT_SECRET,
-    process.env.UBER_PROD_CLIENT_SECRET,
-    process.env.UBER_CLIENT_SECRET,
-  ]
-    .filter((v): v is string => typeof v === 'string')
-    .map((v) => v.trim())
-    .filter((v) => v.length > 0 && !v.toLowerCase().startsWith('your_uber_'));
-  return Array.from(new Set(candidates));
+  const rawEntries: Array<{ value: unknown; sourceLabel: string }> = [
+    { value: process.env.UBER_WEBHOOK_SECRET, sourceLabel: 'env:UBER_WEBHOOK_SECRET' },
+    { value: process.env.UBER_WEBHOOK_SIGNING_KEY, sourceLabel: 'env:UBER_WEBHOOK_SIGNING_KEY' },
+    { value: process.env.UBER_WEBHOOK_CLIENT_SECRET, sourceLabel: 'env:UBER_WEBHOOK_CLIENT_SECRET' },
+    { value: process.env.UBER_PRIMARY_SECRET, sourceLabel: 'env:UBER_PRIMARY_SECRET' },
+    { value: process.env.UBER_SECONDARY_SECRET, sourceLabel: 'env:UBER_SECONDARY_SECRET' },
+    { value: cfg?.clientSecret, sourceLabel: `resolvedCfg:${cfg?.credentialSource || 'active'}` },
+    { value: process.env.UBER_SANDBOX_CLIENT_SECRET, sourceLabel: 'env:UBER_SANDBOX_CLIENT_SECRET' },
+    { value: process.env.UBER_PROD_CLIENT_SECRET, sourceLabel: 'env:UBER_PROD_CLIENT_SECRET' },
+    { value: process.env.UBER_CLIENT_SECRET, sourceLabel: 'env:UBER_CLIENT_SECRET' },
+    { value: process.env.ClientSecret, sourceLabel: 'env:ClientSecret' },
+    { value: process.env.OAuth_ClientSecret, sourceLabel: 'env:OAuth_ClientSecret' },
+  ];
+
+  // Also load any saved Uber webhook/client secrets directly from MongoDB regardless of active authSource/env filter
+  try {
+    const mongoConn = await connectToMongoDB(1).catch(() => null);
+    if (mongoConn) {
+      const { db } = mongoConn;
+      const [appSettingsDoc, uberSettingsType, uberSettingsKey, uberSettingsCol] = await Promise.all([
+        db.collection('settings').findOne({ id: 'app_settings' }).catch(() => null),
+        db.collection('settings').findOne({ type: 'uber' }).catch(() => null),
+        db.collection('settings').findOne({ key: 'uber_eats' }).catch(() => null),
+        db.collection('uber_settings').findOne({}).catch(() => null),
+      ]);
+      const apiCfg = (appSettingsDoc?.apiConfig || {}) as Record<string, unknown>;
+      const mongoSources: Array<{ doc: Record<string, unknown> | null | undefined; prefix: string }> = [
+        { doc: apiCfg, prefix: 'mongo:app_settings.apiConfig' },
+        { doc: uberSettingsType, prefix: 'mongo:settings(type=uber)' },
+        { doc: uberSettingsKey, prefix: 'mongo:settings(key=uber_eats)' },
+        { doc: uberSettingsCol, prefix: 'mongo:uber_settings' },
+      ];
+      const secretKeys = [
+        'uberEatsWebhookSecret',
+        'uberWebhookSecret',
+        'webhookSigningKey',
+        'webhookSecret',
+        'primarySecret',
+        'secondarySecret',
+        'uberEatsClientSecret',
+        'oauthClientSecret',
+        'OAuth_ClientSecret',
+        'ClientSecret',
+        'clientSecret',
+      ];
+      for (const { doc, prefix } of mongoSources) {
+        if (!doc || typeof doc !== 'object') continue;
+        for (const key of secretKeys) {
+          if (typeof doc[key] === 'string') {
+            rawEntries.push({ value: doc[key], sourceLabel: `${prefix}.${key}` });
+          }
+        }
+      }
+    }
+  } catch {
+    // Non-fatal: continue with env & resolvedCfg candidates
+  }
+
+  const deduped = new Map<string, CandidateSecretEntry>();
+  for (const item of rawEntries) {
+    if (typeof item.value !== 'string') continue;
+    const trimmed = item.value.trim();
+    if (
+      !trimmed ||
+      trimmed.length < 6 ||
+      trimmed.toLowerCase().startsWith('your_uber_') ||
+      trimmed.toLowerCase().startsWith('replace_with_')
+    ) {
+      continue;
+    }
+    if (!deduped.has(trimmed)) {
+      deduped.set(trimmed, { secret: trimmed, sourceLabel: item.sourceLabel });
+    }
+  }
+
+  return Array.from(deduped.values());
 }
 
 async function verifyUberSignature(
-  rawBody: string,
+  rawBodyBytes: Buffer,
   signatureHeader: string | null
-): Promise<{ verified: boolean | null; hasSecret: boolean }> {
-  const secrets = await getCandidateWebhookSecrets();
-  const hasSecret = secrets.length > 0;
+): Promise<{
+  verified: boolean | null;
+  hasSecret: boolean;
+  checkedSources: string[];
+  matchedSource?: string;
+}> {
+  const candidates = await getCandidateWebhookSecrets();
+  const hasSecret = candidates.length > 0;
+  const checkedSources = candidates.map((c) => c.sourceLabel);
+
   if (!signatureHeader || !signatureHeader.trim()) {
-    return { verified: null, hasSecret };
+    return { verified: null, hasSecret, checkedSources };
   }
   if (!hasSecret) {
-    return { verified: null, hasSecret: false };
+    return { verified: null, hasSecret: false, checkedSources };
   }
 
-  const cleanIncoming = signatureHeader.trim().toLowerCase().replace(/^sha256=/, '');
-  const incomingBuf = Buffer.from(cleanIncoming, 'utf8');
+  const rawHeader = signatureHeader.trim();
+  const cleanSignature = rawHeader.replace(/^sha256=/i, '').trim();
+  const cleanHex = cleanSignature.toLowerCase();
+  const incomingHexBuf = Buffer.from(cleanHex, 'utf8');
 
-  for (const secret of secrets) {
+  let incomingB64Decoded: Buffer | null = null;
+  if (/^[A-Za-z0-9+/=_-]+$/.test(cleanSignature)) {
     try {
-      const expectedHex = crypto
-        .createHmac('sha256', secret)
-        .update(rawBody, 'utf8')
-        .digest('hex')
-        .toLowerCase();
-      const expectedBuf = Buffer.from(expectedHex, 'utf8');
-      if (incomingBuf.length === expectedBuf.length && crypto.timingSafeEqual(incomingBuf, expectedBuf)) {
-        return { verified: true, hasSecret: true };
+      const normalizedB64 = cleanSignature.replace(/-/g, '+').replace(/_/g, '/');
+      const decoded = Buffer.from(normalizedB64, 'base64');
+      if (decoded.length === 32) {
+        incomingB64Decoded = decoded;
+      }
+    } catch {
+      incomingB64Decoded = null;
+    }
+  }
+
+  for (const candidate of candidates) {
+    try {
+      const hmacDigest = crypto.createHmac('sha256', candidate.secret).update(rawBodyBytes).digest();
+
+      const expectedHexBuf = Buffer.from(hmacDigest.toString('hex').toLowerCase(), 'utf8');
+      if (
+        incomingHexBuf.length === expectedHexBuf.length &&
+        crypto.timingSafeEqual(incomingHexBuf, expectedHexBuf)
+      ) {
+        return {
+          verified: true,
+          hasSecret: true,
+          checkedSources,
+          matchedSource: candidate.sourceLabel,
+        };
+      }
+
+      if (
+        incomingB64Decoded &&
+        incomingB64Decoded.length === hmacDigest.length &&
+        crypto.timingSafeEqual(incomingB64Decoded, hmacDigest)
+      ) {
+        return {
+          verified: true,
+          hasSecret: true,
+          checkedSources,
+          matchedSource: `${candidate.sourceLabel}:base64`,
+        };
       }
     } catch {
       // Check next candidate secret
     }
   }
 
-  return { verified: false, hasSecret: true };
+  return { verified: false, hasSecret: true, checkedSources };
 }
 
 function normalizeWebhookItems(items: any[], fallbackName: string, fallbackAmount: number): OrderItem[] {
@@ -122,20 +236,67 @@ function normalizeWebhookItems(items: any[], fallbackName: string, fallbackAmoun
   });
 }
 
-async function isDuplicateWebhookEvent(eventId: string): Promise<boolean> {
+async function isDuplicateWebhookEvent(
+  eventId: string,
+  meta?: { orderId?: string; eventType?: string }
+): Promise<boolean> {
   if (!eventId) return false;
-  if (recentProcessedEventIds.has(eventId)) return true;
+
+  const eventLower = String(meta?.eventType || '').toLowerCase();
+  const isOrderCreationEvent =
+    !eventLower.startsWith('store.') &&
+    eventLower !== 'eats.report.success' &&
+    Boolean(meta?.orderId);
+
+  const checkOrderPresent = async (): Promise<boolean> => {
+    if (!isOrderCreationEvent || !meta?.orderId) return true;
+    try {
+      const mongoConn = await connectToMongoDB();
+      if (mongoConn) {
+        const orderExists = await mongoConn.db
+          .collection('orders')
+          .findOne(
+            {
+              $or: [
+                { uberOrderId: meta.orderId },
+                { uber_order_id: meta.orderId },
+                { orderId: meta.orderId },
+              ],
+            },
+            { projection: { _id: 1 } }
+          )
+          .catch(() => null);
+        return Boolean(orderExists);
+      }
+    } catch {
+      return true;
+    }
+    const localOrders = getServerStore().orders || [];
+    return localOrders.some(
+      (o: any) =>
+        o?.uberOrderId === meta.orderId ||
+        o?.uber_order_id === meta.orderId ||
+        o?.orderId === meta.orderId
+    );
+  };
+
+  if (recentProcessedEventIds.has(eventId)) {
+    return await checkOrderPresent();
+  }
 
   try {
     const mongoConn = await connectToMongoDB();
     if (mongoConn) {
       const existing = await mongoConn.db
         .collection('webhook_events')
-        .findOne({ uberEventId: eventId }, { projection: { _id: 1 } })
+        .findOne({ uberEventId: eventId, status: { $ne: 'failed' } }, { projection: { _id: 1 } })
         .catch(() => null);
       if (existing) {
-        recentProcessedEventIds.add(eventId);
-        return true;
+        const orderPresent = await checkOrderPresent();
+        if (orderPresent) {
+          recentProcessedEventIds.add(eventId);
+          return true;
+        }
       }
     }
   } catch {
@@ -283,11 +444,13 @@ async function saveUberWebhookEvent(
     const shortDisplayId = rawDisplay.replace(/^UBER-/i, '') || `UBR${Date.now().toString().slice(-5)}`;
     const displayId = `UBER-${shortDisplayId}`;
 
+    const cfgSnapshot = await resolveUberConfigurationAsync().catch(() => null);
     const storeId = String(
       payload?.meta?.user_id ||
         payload?.order?.store?.id ||
         payload?.store_id ||
         orderData?.store_id ||
+        cfgSnapshot?.storeId ||
         'ba8761b9-5679-4bcd-845d-8b0baacf9e5d'
     ).trim();
 
@@ -307,12 +470,14 @@ async function saveUberWebhookEvent(
     const isFailureWebhook = eventLower.includes('failure');
     const isReleaseWebhook = eventLower.includes('release');
     const isFulfillmentResolvedWebhook = eventLower.includes('fulfillment_issues.resolved');
+    const isInitialNotificationEvent =
+      eventLower === 'orders.notification' ||
+      eventLower === 'orders.scheduled.notification' ||
+      eventLower === 'orders.release';
     const isCustomerOrderEditWebhook =
       eventLower.includes('customer_order_edit') ||
       eventLower.includes('order_edit') ||
-      eventLower.includes('edit') ||
-      eventLower.includes('scheduled.notification') ||
-      Boolean(payload?.order?.cart || payload?.current_order_state);
+      (!isInitialNotificationEvent && !isReleaseWebhook && eventLower.includes('edit'));
     const isCancelledWebhook =
       eventLower.includes('cancel') ||
       normalizedIncoming.includes('CANCEL') ||
@@ -498,8 +663,22 @@ async function saveUberWebhookEvent(
       rawPayload: payload,
     };
 
+    const orderPayloadWithExtra = { ...newOrder, ...extraOrderFields } as Order;
+
     saveServerWebhookEvent(evt);
-    saveServerOrder({ ...newOrder, ...extraOrderFields } as Order);
+    saveServerOrder(orderPayloadWithExtra);
+
+    console.info('[Uber Webhook] Stage 4 Normalized', {
+      eventType,
+      eventId: uberEventId || null,
+      orderId: effectiveOrderId,
+      invoiceNumber: displayId,
+      storeId,
+      resolvedStatus,
+      isCustomerOrderEditWebhook,
+      amount: computedAmount,
+      itemCount: orderItems.length,
+    });
 
     broadcastLiveUpdate({
       type: 'webhook_ubereats_event',
@@ -527,6 +706,8 @@ async function saveUberWebhookEvent(
         orderId: effectiveOrderId,
         uber_order_id: fullOrderId || null,
         fulfillmentIssues: resolvedFulfillmentIssues,
+        order: orderPayloadWithExtra,
+        event: evt,
         timestamp: now,
       });
     } else if (isCustomerOrderEditWebhook) {
@@ -537,6 +718,8 @@ async function saveUberWebhookEvent(
         summary: editSummary,
         items: orderItems,
         amount: computedAmount,
+        order: orderPayloadWithExtra,
+        event: evt,
         timestamp: now,
       });
     } else if (isFailureWebhook) {
@@ -545,12 +728,14 @@ async function saveUberWebhookEvent(
         orderId: effectiveOrderId,
         uber_order_id: fullOrderId || null,
         reason: payload?.meta?.failure_reason || payload?.failure_reason || payload?.reason,
+        order: orderPayloadWithExtra,
+        event: evt,
         timestamp: now,
       });
     } else {
       broadcastLiveUpdate({
         type: 'new_order_webhook',
-        order: { ...newOrder, ...extraOrderFields },
+        order: orderPayloadWithExtra,
         event: evt,
         timestamp: now,
       });
@@ -650,10 +835,6 @@ async function saveUberWebhookEvent(
         { upsert: true }
       );
 
-      const collections = await db.listCollections().toArray().catch(() => []);
-      const targetColName =
-        collections.find((c) => /uber.*order|order/i.test(c.name))?.name || 'orders';
-
       const fullOrderDoc = {
         ...newOrder,
         ...extraOrderFields,
@@ -671,7 +852,11 @@ async function saveUberWebhookEvent(
               { uberOrderId: fullOrderId },
               { uber_order_id: fullOrderId },
               { orderId: fullOrderId },
-              { invoiceNumber: displayId },
+              {
+                invoiceNumber: displayId,
+                channel: 'ubereats',
+                uberOrderId: { $in: [null, ''] },
+              },
             ],
           };
           const existingDoc = await db.collection(colName).findOne(matchFilter).catch(() => null);
@@ -706,7 +891,7 @@ async function saveUberWebhookEvent(
             setFields.orderStatus = existingDoc.orderStatus || existingUpper;
           }
 
-          await db.collection(colName).updateOne(
+          return await db.collection(colName).updateOne(
             matchFilter,
             {
               $set: setFields,
@@ -715,31 +900,144 @@ async function saveUberWebhookEvent(
             { upsert: true }
           );
         } else {
-          await db.collection(colName).insertOne({
+          return await db.collection(colName).insertOne({
             ...fullOrderDoc,
             createdAt: docCreatedAt || now,
           });
         }
       };
 
-      await upsertTarget(targetColName);
-      if (targetColName !== 'orders') {
-        await upsertTarget('orders');
+      const ordersWriteRes = await upsertTarget('orders');
+      console.info('[Uber Webhook] Stage 5 Mongo Persisted', {
+        database: db.databaseName,
+        collection: 'orders',
+        orderId: effectiveOrderId,
+        invoiceNumber: displayId,
+        upsertedCount: (ordersWriteRes as any)?.upsertedCount ?? 0,
+        matchedCount: (ordersWriteRes as any)?.matchedCount ?? 0,
+        modifiedCount: (ordersWriteRes as any)?.modifiedCount ?? 0,
+      });
+
+      const collections = await db.listCollections().toArray().catch(() => []);
+      const legacyUberCol = collections.find(
+        (c) =>
+          /^uber.*order/i.test(c.name) &&
+          c.name !== 'orders' &&
+          c.name !== 'oms_orders'
+      )?.name;
+      if (legacyUberCol) {
+        await upsertTarget(legacyUberCol).catch((legacyErr) => {
+          console.warn('[Uber Webhook] Legacy collection sync warning:', legacyErr?.message || legacyErr);
+        });
       }
+    } else {
+      console.info('[Uber Webhook] Stage 5 Persisted to ServerStore (MongoDB offline/unconfigured)', {
+        orderId: effectiveOrderId,
+        invoiceNumber: displayId,
+      });
     }
+    return { ok: true, orderId: effectiveOrderId, eventType, resolvedStatus };
   } catch (err) {
-    console.error('Webhook DB save error:', err);
+    console.error('[Uber Webhook] Stage 5 DB save error:', err);
+    return { ok: false, error: err instanceof Error ? err.message : 'DB save error' };
+  }
+}
+
+async function recordRejectedWebhookAudit(params: {
+  rawBody: string;
+  reason: string;
+  hasSignatureHeader: boolean;
+  checkedSources: string[];
+}) {
+  try {
+    const now = new Date().toISOString();
+    let parsedPreview: Record<string, any> = {};
+    try {
+      parsedPreview = params.rawBody ? JSON.parse(params.rawBody) : {};
+    } catch {
+      parsedPreview = {};
+    }
+    const eventType = String(parsedPreview?.event_type || 'orders.notification').trim();
+    const orderId = String(
+      parsedPreview?.meta?.resource_id || parsedPreview?.order?.id || parsedPreview?.order_id || 'N/A'
+    ).trim();
+    const storeId = String(
+      parsedPreview?.meta?.user_id ||
+        parsedPreview?.order?.store?.id ||
+        parsedPreview?.store_id ||
+        'ba8761b9-5679-4bcd-845d-8b0baacf9e5d'
+    ).trim();
+
+    const auditEvt: WebhookEvent = {
+      id: `evt-uber-err-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      source: 'ubereats',
+      event: `${eventType} (Rejected 401)`,
+      orderId,
+      invoiceNumber: orderId !== 'N/A' ? `UBER-${orderId.slice(-5).toUpperCase()}` : 'N/A',
+      storeId,
+      storeName: 'Uber Eats Store',
+      branchName: 'Central Hub',
+      amount: 0,
+      status: 'failed',
+      orderStatus: 'SIG_FAILED_401',
+      rawPayload: {
+        error: params.reason,
+        hasSignatureHeader: params.hasSignatureHeader,
+        checkedSecretSources: params.checkedSources,
+        eventType,
+        orderId,
+        storeId,
+      },
+      receivedAt: now,
+    };
+    saveServerWebhookEvent(auditEvt);
+    broadcastLiveUpdate({ type: 'webhook_error', event: auditEvt, timestamp: now });
+
+    const mongoConn = await connectToMongoDB(1).catch(() => null);
+    if (mongoConn) {
+      await mongoConn.db
+        .collection('webhook_events')
+        .insertOne(auditEvt)
+        .catch(() => null);
+    }
+  } catch {
+    // Non-fatal audit logging
   }
 }
 
 export async function POST(req: NextRequest) {
   try {
-    const rawBody = await req.text();
+    const rawArrayBuf = await req.arrayBuffer();
+    const rawBodyBytes = Buffer.from(rawArrayBuf);
+    const rawBody = rawBodyBytes.toString('utf8');
     const signatureHeader = req.headers.get('x-uber-signature');
-    const sigCheck = await verifyUberSignature(rawBody, signatureHeader);
+
+    console.info('[Uber Webhook] Stage 1 Received', {
+      contentLength: rawBodyBytes.length,
+      hasSignatureHeader: Boolean(signatureHeader && signatureHeader.trim()),
+      contentType: req.headers.get('content-type') || 'unknown',
+    });
+
+    const sigCheck = await verifyUberSignature(rawBodyBytes, signatureHeader);
+
+    console.info('[Uber Webhook] Stage 2 Signature', {
+      verified: sigCheck.verified,
+      hasSecret: sigCheck.hasSecret,
+      candidateCount: sigCheck.checkedSources.length,
+      checkedSources: sigCheck.checkedSources,
+      matchedSource: sigCheck.matchedSource || null,
+    });
 
     if (sigCheck.verified === false) {
-      console.warn('[Uber Webhook] Invalid x-uber-signature rejected with HTTP 401');
+      console.warn('[Uber Webhook] Invalid x-uber-signature rejected with HTTP 401', {
+        checkedSources: sigCheck.checkedSources,
+      });
+      await recordRejectedWebhookAudit({
+        rawBody,
+        reason: 'Invalid x-uber-signature HMAC-SHA256 digest',
+        hasSignatureHeader: Boolean(signatureHeader),
+        checkedSources: sigCheck.checkedSources,
+      });
       return NextResponse.json(
         { ok: false, error: 'Invalid x-uber-signature HMAC-SHA256 digest.' },
         { status: 401 }
@@ -747,6 +1045,12 @@ export async function POST(req: NextRequest) {
     }
 
     if (process.env.UBER_WEBHOOK_STRICT === 'true' && sigCheck.hasSecret && sigCheck.verified === null) {
+      await recordRejectedWebhookAudit({
+        rawBody,
+        reason: 'Missing required x-uber-signature header (UBER_WEBHOOK_STRICT=true)',
+        hasSignatureHeader: false,
+        checkedSources: sigCheck.checkedSources,
+      });
       return NextResponse.json(
         { ok: false, error: 'Missing required x-uber-signature header.' },
         { status: 401 }
@@ -761,7 +1065,26 @@ export async function POST(req: NextRequest) {
     }
 
     const eventId = typeof payload?.event_id === 'string' ? payload.event_id.trim() : '';
-    if (eventId && (await isDuplicateWebhookEvent(eventId))) {
+    const eventType = String(payload?.event_type || payload?.event || 'orders.notification').trim();
+    const orderIdForDedupe = String(
+      payload?.meta?.resource_id || payload?.order?.id || payload?.order_id || payload?.id || ''
+    ).trim();
+
+    console.info('[Uber Webhook] Stage 3 Parsed', {
+      eventType,
+      eventId: eventId || null,
+      orderId: orderIdForDedupe || null,
+      metaStatus: payload?.meta?.status || null,
+    });
+
+    if (
+      eventId &&
+      (await isDuplicateWebhookEvent(eventId, { orderId: orderIdForDedupe, eventType }))
+    ) {
+      console.info('[Uber Webhook] Duplicate event skipped cleanly', {
+        eventId,
+        orderId: orderIdForDedupe || null,
+      });
       return NextResponse.json(
         {
           ok: true,
@@ -774,8 +1097,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    recordProcessedEventId(eventId);
-    await saveUberWebhookEvent(payload, sigCheck.verified, eventId || undefined);
+    const saveResult = await saveUberWebhookEvent(payload, sigCheck.verified, eventId || undefined);
+    if (saveResult?.ok) {
+      recordProcessedEventId(eventId);
+    }
 
     return NextResponse.json(
       {
@@ -787,7 +1112,7 @@ export async function POST(req: NextRequest) {
       { status: 200 }
     );
   } catch (err: any) {
-    console.error('Uber webhook handler error:', err);
+    console.error('[Uber Webhook] Handler error:', err);
     return NextResponse.json({ ok: true, received: true }, { status: 200 });
   }
 }

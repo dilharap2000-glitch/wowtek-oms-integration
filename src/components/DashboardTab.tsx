@@ -1494,6 +1494,17 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                                     <Truck className="w-2.5 h-2.5" />
                                     <span>TX: {order.waybillNumber}</span>
                                   </div>
+                                ) : order.courierStatus === 'COURIER_NOT_REQUIRED' ? (
+                                  <div
+                                    className="text-[10px] text-[var(--text-secondary)] font-mono flex items-center gap-1 mt-0.5 truncate max-w-[145px]"
+                                    title={order.courierSkipReason || 'Courier not required'}
+                                  >
+                                    <span className="truncate">
+                                      {/pickup/i.test(String(order.courierSkipReason || ''))
+                                        ? 'Store Pickup · No Courier'
+                                        : 'Gift/Digital · No Courier'}
+                                    </span>
+                                  </div>
                                 ) : order.waybillError ? (
                                   <div
                                     className="text-[10px] text-rose-700 dark:text-rose-400 font-mono flex items-center gap-1 mt-0.5 truncate max-w-[120px]"
