@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { Order, TransExpressWaybill, WebhookEvent } from '@/types';
+import { Order, SmsNotificationRecord, TransExpressWaybill, WebhookEvent } from '@/types';
 
 export interface ServerCustomer {
   id: string;
@@ -45,6 +45,7 @@ interface ServerStoreData {
   webhookEvents: WebhookEvent[];
   customers: ServerCustomer[];
   smsLogs?: SmsCampaignLog[];
+  smsNotifications?: SmsNotificationRecord[];
   lastUpdated: string;
 }
 
@@ -103,6 +104,7 @@ function readFromDisk(): ServerStoreData {
             webhookEvents: Array.isArray(data.webhookEvents) ? data.webhookEvents : [],
             customers: Array.isArray(data.customers) ? data.customers : [],
             smsLogs: Array.isArray(data.smsLogs) ? data.smsLogs : [],
+            smsNotifications: Array.isArray(data.smsNotifications) ? data.smsNotifications : [],
             lastUpdated: data.lastUpdated || new Date().toISOString(),
           };
         }
@@ -118,6 +120,7 @@ function readFromDisk(): ServerStoreData {
     webhookEvents: [],
     customers: [],
     smsLogs: [],
+    smsNotifications: [],
     lastUpdated: new Date().toISOString(),
   };
 }
@@ -364,4 +367,51 @@ export function saveServerSmsLog(log: SmsCampaignLog): SmsCampaignLog {
 
   return log;
 }
+
+export function getServerSmsNotifications(): SmsNotificationRecord[] {
+  const store = getServerStore();
+  if (!Array.isArray(store.smsNotifications)) {
+    store.smsNotifications = [];
+  }
+  return store.smsNotifications;
+}
+
+export function getServerSmsNotificationByKey(
+  notificationKey: string
+): SmsNotificationRecord | undefined {
+  return getServerSmsNotifications().find((n) => n.notificationKey === notificationKey);
+}
+
+export function saveServerSmsNotification(
+  record: SmsNotificationRecord
+): SmsNotificationRecord {
+  const store = getServerStore();
+  if (!Array.isArray(store.smsNotifications)) {
+    store.smsNotifications = [];
+  }
+
+  const idx = store.smsNotifications.findIndex(
+    (n) => n.notificationKey === record.notificationKey
+  );
+  if (idx !== -1) {
+    store.smsNotifications[idx] = { ...store.smsNotifications[idx], ...record };
+  } else {
+    store.smsNotifications.unshift(record);
+    if (store.smsNotifications.length > 500) {
+      store.smsNotifications = store.smsNotifications.slice(0, 500);
+    }
+  }
+
+  store.lastUpdated = new Date().toISOString();
+  writeToDisk(store);
+
+  broadcastLiveUpdate({
+    type: 'sms_notification_saved',
+    notification: record,
+    timestamp: store.lastUpdated,
+  });
+
+  return record;
+}
+
 

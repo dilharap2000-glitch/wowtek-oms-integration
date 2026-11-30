@@ -153,6 +153,13 @@ export interface Order {
   returnedAt?: string;
   returnReason?: string;
   smsConfirmationSent?: boolean;
+  smsStatus?: SmsTrackingStatus;
+  smsRecipient?: string;
+  smsCampaignId?: string;
+  smsSentAt?: string;
+  smsRetryCount?: number;
+  smsError?: string;
+  smsNotificationKey?: string;
   isCreditSale?: boolean;
   creditDueDate?: string;
   creditSettled?: boolean;
@@ -326,6 +333,37 @@ export interface TransExpressWaybill {
   courierNotes: string;
   labelPrinted: boolean;
   attemptCount?: number;
+  smsStatus?: SmsTrackingStatus;
+  smsRecipient?: string;
+  smsCampaignId?: string;
+  smsSentAt?: string;
+  smsRetryCount?: number;
+  smsError?: string;
+  smsNotificationKey?: string;
+}
+
+export type SmsTrackingStatus = 'PENDING' | 'SENT' | 'FAILED';
+
+export interface SmsNotificationRecord {
+  notificationKey: string;
+  wcOrderId: string;
+  orderId: string;
+  invoiceNumber?: string;
+  waybillId: string;
+  trackingNumber: string;
+  notificationType: 'TRANS_EXPRESS_TRACKING';
+  customerName: string;
+  customerPhone: string;
+  message: string;
+  status: 'PENDING' | 'SENDING' | 'SENT' | 'FAILED';
+  campaignId?: string;
+  providerResponse?: Record<string, unknown>;
+  retryCount: number;
+  sentAt?: string;
+  lastAttemptAt?: string;
+  errorMessage?: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface WarrantyRecord {
@@ -394,6 +432,7 @@ export interface ApiIntegrationConfig {
   smsGatewayProvider: 'SMSlenz' | 'Dialog' | 'Mobitel';
   smsUserId: string; // e.g. '588' for SMSlenz
   smsApiKey: string;
+  smsApiKeyConfigured?: boolean;
   smsSenderId: string; // Sender Mask, e.g. 'WOWTEK'
   smsAutoNotifyWarranty: boolean;
   smsAutoNotifyOrder: boolean;
@@ -459,7 +498,11 @@ export interface WebhookEvent {
   courierSkipReason?: string;
   transExpressResponse?: any;
   smsSent?: boolean;
+  smsStatus?: SmsTrackingStatus;
+  smsRecipient?: string;
+  smsCampaignId?: string;
   smsMessageId?: string;
+  smsError?: string;
   smsGateway?: string;
   rawPayload: any;
   receivedAt: string;
