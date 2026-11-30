@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   getAdminAuthStatus,
   issueAdminSessionToken,
+  resetAdminPasscode,
+  verifyAdminBearerToken,
   verifyOrInitializeAdminPasscode,
 } from '@/lib/adminAuth';
 
@@ -41,4 +43,13 @@ export async function POST(req: NextRequest) {
       { status: 500 }
     );
   }
+}
+
+export async function DELETE(req: NextRequest) {
+  const auth = verifyAdminBearerToken(req);
+  if (!auth.authorized) {
+    return NextResponse.json({ ok: false, error: auth.error }, { status: 401 });
+  }
+  await resetAdminPasscode();
+  return NextResponse.json({ ok: true, reset: true });
 }

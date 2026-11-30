@@ -23,12 +23,14 @@ import {
   Zap,
   Key,
 } from 'lucide-react';
-import { OrderStatus, WebhookEvent } from '@/types';
+import { Order, OrderStatus, TransExpressWaybill, WebhookEvent } from '@/types';
 import { OrderActionCell, type OrderActionType } from './OrderActionCell';
 import { getRawUberOrderStatus, isUberItem, isWooItem } from '@/lib/orderFilters';
 
 interface WebhookAuditLogSectionProps {
   events: WebhookEvent[];
+  orders?: Order[];
+  waybills?: TransExpressWaybill[];
   onRefreshEvents?: () => void;
   onClearEvents?: () => void;
   onTriggerTestOrder?: (status?: 'processing' | 'pending') => Promise<void>;
@@ -74,11 +76,13 @@ const extractNormalizedOrderKeys = (item: any): string[] => {
 
 export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
   events,
+  orders = [],
+  waybills = [],
   onRefreshEvents,
   onClearEvents,
   onTriggerTestOrder,
   title = 'Incoming Webhook Events & Transaction Audit Log',
-  subtitle = 'Strict Filter Active: Only orders in \'processing\' status are accepted. Pending and on-hold orders are safely skipped.',
+  subtitle = 'Authoritative WooCommerce verification active: Processing & Completed paid/COD orders sync into OMS and book Trans Express by shipping method.',
   compact = false,
   onNavigateTab,
   onOrderStatusSync,
@@ -333,17 +337,115 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
   const isWooFeed = /woo/i.test(title || '');
   const safeEvents = (liveEvents || []).filter((e) => (isWooFeed ? isWooItem(e) : true));
 
+  const resolveEffectiveEventState = (evt: WebhookEvent) => {
+    const evtInv = normalizeOrderKey(evt.invoiceNumber);
+    const evtOrdId = normalizeOrderKey(evt.orderId);
+    const evtWcId = evtInv.replace(/^wt-wc-/, '').replace(/^ord-wc-/, '');
+
+    const matchedOrder = (orders || []).find((o) => {
+      const oInv = normalizeOrderKey(o.invoiceNumber);
+      const oId = normalizeOrderKey(o.id);
+      const oWc = normalizeOrderKey(o.wcOrderId);
+      return (
+        (evtOrdId && (oId === evtOrdId || oInv === evtOrdId)) ||
+        (evtInv && (oInv === evtInv || oId === evtInv)) ||
+        (evtWcId && oWc === evtWcId)
+      );
+    });
+
+    const matchedWaybill = (waybills || []).find((w) => {
+      if (w.status === 'Failed') return false;
+      const wOrdId = normalizeOrderKey(w.orderId);
+      const wWc = normalizeOrderKey(w.wcOrderId);
+      const wTrk = normalizeOrderKey(w.trackingNumber);
+      const ordTrk = normalizeOrderKey(matchedOrder?.waybillNumber || evt.waybillNumber);
+      return (
+        (matchedOrder && (wOrdId === normalizeOrderKey(matchedOrder.id) || wOrdId === normalizeOrderKey(matchedOrder.invoiceNumber))) ||
+        (evtOrdId && wOrdId === evtOrdId) ||
+        (evtInv && wOrdId === evtInv) ||
+        (evtWcId && wWc === evtWcId) ||
+        (ordTrk && wTrk === ordTrk)
+      );
+    });
+
+    const effectiveTracking =
+      matchedWaybill?.trackingNumber ||
+      (matchedOrder?.waybillGenerated ? matchedOrder?.waybillNumber : undefined) ||
+      evt.waybillNumber;
+
+    const effectiveCourierStatus =
+      matchedOrder?.courierStatus ||
+      evt.courierStatus ||
+      (effectiveTracking ? 'BOOKED' : undefined);
+
+    const effectiveWaybillError = effectiveTracking
+      ? undefined
+      : matchedOrder?.waybillError || evt.waybillError;
+
+    const effectiveSmsSent = Boolean(
+      matchedWaybill?.smsStatus === 'SENT' ||
+        matchedOrder?.smsConfirmationSent ||
+        matchedOrder?.smsStatus === 'SENT' ||
+        evt.smsSent
+    );
+    const effectiveSmsStatus =
+      matchedWaybill?.smsStatus || matchedOrder?.smsStatus || evt.smsStatus;
+    const effectiveSmsCampaignId =
+      matchedWaybill?.smsCampaignId ||
+      matchedOrder?.smsCampaignId ||
+      evt.smsCampaignId ||
+      evt.smsMessageId;
+
+    const isResolvedTerminal =
+      effectiveCourierStatus === 'COURIER_NOT_REQUIRED' ||
+      matchedOrder?.status === 'Cancelled' ||
+      matchedOrder?.status === 'Returned' ||
+      evt.resolvedOrderStatus === 'Cancelled' ||
+      evt.resolvedOrderStatus === 'Returned';
+
+    const effectiveSkipped =
+      !effectiveTracking &&
+      !isResolvedTerminal &&
+      effectiveCourierStatus !== 'MANUAL_REVIEW' &&
+      (evt.status === 'skipped' || effectiveCourierStatus === 'PENDING_PAYMENT');
+
+    const effectiveSuccess =
+      Boolean(effectiveTracking) ||
+      isResolvedTerminal ||
+      (evt.status === 'success' && !effectiveSkipped);
+
+    const isReconciled =
+      Boolean(evt.reconciledAt) ||
+      (evt.status === 'skipped' && (Boolean(effectiveTracking) || isResolvedTerminal));
+
+    return {
+      matchedOrder,
+      matchedWaybill,
+      effectiveTracking,
+      effectiveCourierStatus,
+      effectiveWaybillError,
+      effectiveSmsSent,
+      effectiveSmsStatus,
+      effectiveSmsCampaignId,
+      isResolvedTerminal,
+      effectiveSkipped,
+      effectiveSuccess,
+      isReconciled,
+    };
+  };
+
   const filteredEvents = safeEvents.filter((e) => {
     if (!e) return false;
+    const eff = resolveEffectiveEventState(e);
     if (filterStatus === 'all') return true;
-    if (filterStatus === 'processing' || filterStatus === 'success') return e.status === 'success';
-    if (filterStatus === 'skipped') return e.status === 'skipped';
-    if (filterStatus === 'failed') return e.status === 'failed';
+    if (filterStatus === 'processing' || filterStatus === 'success') return eff.effectiveSuccess;
+    if (filterStatus === 'skipped') return eff.effectiveSkipped;
+    if (filterStatus === 'failed') return e.status === 'failed' || Boolean(eff.effectiveWaybillError);
     return true;
   });
 
-  const skippedCount = safeEvents.filter((e) => e?.status === 'skipped').length;
-  const processedCount = safeEvents.filter((e) => e?.status === 'success').length;
+  const skippedCount = safeEvents.filter((e) => e && resolveEffectiveEventState(e).effectiveSkipped).length;
+  const processedCount = safeEvents.filter((e) => e && resolveEffectiveEventState(e).effectiveSuccess).length;
 
   return (
     <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden shadow-sm">
@@ -362,7 +464,7 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
               Live Listener Active
             </span>
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-medium bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)]">
-              Strict Policy: &apos;processing&apos; Only
+              Policy: Verified Payment + Shipping Method
             </span>
           </div>
           <p className="text-xs text-[var(--text-secondary)] mt-1">{subtitle}</p>
@@ -576,8 +678,9 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
             ) : (
               (filteredEvents || []).slice(0, compact ? 6 : 25).map((evt) => {
                 const item = evt;
-                const isSuccess = evt.status === 'success';
-                const isSkipped = evt.status === 'skipped';
+                const eff = resolveEffectiveEventState(evt);
+                const isSuccess = eff.effectiveSuccess;
+                const isSkipped = eff.effectiveSkipped;
                 const timeStr = new Date(evt.receivedAt).toLocaleTimeString([], {
                   hour: '2-digit',
                   minute: '2-digit',
@@ -640,10 +743,19 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
                             <AlertTriangle className="w-3 h-3" />
                             Skipped (Pending Payment)
                           </span>
+                        ) : eff.effectiveCourierStatus === 'MANUAL_REVIEW' && !eff.effectiveTracking ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold font-mono bg-[var(--badge-pending-bg)] text-[var(--badge-pending-text)]">
+                            <AlertTriangle className="w-3 h-3" />
+                            Manual Review
+                          </span>
                         ) : isSuccess ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold font-mono bg-[var(--badge-ready-bg)] text-[var(--badge-ready-text)]">
                             <CheckCircle2 className="w-3 h-3" />
-                            Processed (Payment Confirmed)
+                            {eff.isReconciled
+                              ? 'Reconciled · Resolved'
+                              : eff.isResolvedTerminal
+                              ? eff.matchedOrder?.status || 'Excluded / Synced'
+                              : 'Processed (Payment Confirmed)'}
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold font-mono bg-rose-100 text-rose-700 border border-rose-200 dark:bg-rose-950/80 dark:text-rose-300 dark:border-rose-800">
@@ -679,29 +791,51 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
 
                     {/* Trans Express Waybill Status */}
                     <td className="py-3 px-4 text-center">
-                      {evt.waybillNumber ? (
+                      {eff.effectiveTracking ? (
                         <div className="inline-flex flex-col items-center">
                           <span className="px-2 py-0.5 rounded bg-[var(--badge-ready-bg)] text-[var(--badge-ready-text)] font-mono text-[10px] flex items-center gap-1">
                             <Truck className="w-3 h-3" />
-                            <span>{evt.waybillNumber}</span>
+                            <span>{eff.effectiveTracking}</span>
                           </span>
-                          <span className="text-[9px] text-[var(--badge-ready-text)] mt-0.5 font-mono">Live API Waybill</span>
+                          <span className="text-[9px] text-[var(--badge-ready-text)] mt-0.5 font-mono">
+                            {eff.isReconciled ? 'Reconciled Waybill' : 'Live API Waybill'}
+                          </span>
                         </div>
-                      ) : evt.waybillError ? (
+                      ) : eff.effectiveWaybillError ? (
                         <div className="inline-flex flex-col items-center max-w-[150px]">
                           <span
                             className="px-2 py-0.5 rounded bg-rose-100 text-rose-700 border border-rose-200 dark:bg-red-950/80 dark:border-red-800 dark:text-red-300 font-mono text-[10px] flex items-center gap-1"
-                            title={evt.waybillError}
+                            title={eff.effectiveWaybillError}
                           >
                             <AlertTriangle className="w-3 h-3 flex-shrink-0" />
                             <span>Courier Rejected</span>
                           </span>
                           <span
                             className="text-[9px] text-rose-700 dark:text-red-400 mt-0.5 font-mono truncate max-w-[140px] text-center"
-                            title={evt.waybillError}
+                            title={eff.effectiveWaybillError}
                           >
-                            {evt.waybillError}
+                            {eff.effectiveWaybillError}
                           </span>
+                        </div>
+                      ) : eff.effectiveCourierStatus === 'COURIER_NOT_REQUIRED' ? (
+                        <div className="inline-flex flex-col items-center">
+                          <span className="px-2 py-0.5 rounded bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-secondary)] font-mono text-[10px]">
+                            Courier Not Required
+                          </span>
+                          <span className="text-[9px] text-[var(--text-secondary)] mt-0.5 font-mono truncate max-w-[130px]">
+                            {eff.matchedOrder?.status === 'Cancelled' || eff.matchedOrder?.status === 'Returned'
+                              ? eff.matchedOrder.status
+                              : eff.matchedOrder?.courierDecision === 'STORE_PICKUP'
+                              ? 'Store Pickup'
+                              : 'Excluded'}
+                          </span>
+                        </div>
+                      ) : eff.effectiveCourierStatus === 'MANUAL_REVIEW' ? (
+                        <div className="inline-flex flex-col items-center">
+                          <span className="px-2 py-0.5 rounded bg-[var(--badge-pending-bg)] text-[var(--badge-pending-text)] font-mono text-[10px]">
+                            Manual Review
+                          </span>
+                          <span className="text-[9px] text-[var(--text-secondary)] mt-0.5 font-mono">Unmapped Shipping</span>
                         </div>
                       ) : isSkipped ? (
                         <div className="inline-flex flex-col items-center">
@@ -719,15 +853,22 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
 
                     {/* SMSlenz Confirmation Status */}
                     <td className="py-3 px-4 text-center">
-                      {evt.smsSent ? (
+                      {eff.effectiveSmsSent ? (
                         <div className="inline-flex flex-col items-center">
                           <span className="px-2 py-0.5 rounded bg-[var(--badge-ready-bg)] text-[var(--badge-ready-text)] font-mono text-[10px] flex items-center gap-1">
                             <MessageSquare className="w-3 h-3" />
                             <span>Dispatched</span>
                           </span>
                           <span className="text-[9px] text-[var(--text-secondary)] mt-0.5 font-mono">
-                            {evt.smsMessageId || 'SMSlenz Gateway'}
+                            {eff.effectiveSmsCampaignId || 'SMSlenz Gateway'}
                           </span>
+                        </div>
+                      ) : eff.effectiveCourierStatus === 'COURIER_NOT_REQUIRED' ? (
+                        <div className="inline-flex flex-col items-center">
+                          <span className="px-2 py-0.5 rounded bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-secondary)] font-mono text-[10px]">
+                            Not Required
+                          </span>
+                          <span className="text-[9px] text-[var(--text-secondary)] mt-0.5 font-mono">No Courier</span>
                         </div>
                       ) : isSkipped ? (
                         <div className="inline-flex flex-col items-center">
@@ -737,7 +878,9 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
                           <span className="text-[9px] text-[var(--text-secondary)] mt-0.5 font-mono">Unpaid Order</span>
                         </div>
                       ) : evt.customerPhone ? (
-                        <span className="text-[10px] text-[var(--text-secondary)] font-mono">Pending</span>
+                        <span className="text-[10px] text-[var(--text-secondary)] font-mono">
+                          {eff.effectiveSmsStatus || 'Pending'}
+                        </span>
                       ) : (
                         <span className="text-[10px] text-[var(--text-secondary)] font-mono">-</span>
                       )}

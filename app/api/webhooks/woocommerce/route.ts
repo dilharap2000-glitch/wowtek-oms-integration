@@ -236,6 +236,10 @@ export async function POST(req: NextRequest) {
       process.env.NODE_ENV !== 'production'
         ? req.headers.get('x-wowtek-test-sms-url') || undefined
         : undefined;
+    const devWooRestOverride =
+      process.env.NODE_ENV !== 'production'
+        ? req.headers.get('x-wowtek-test-woo-url') || undefined
+        : undefined;
 
     const result = await processWooOrderWithCourier({
       rawOrderObj,
@@ -244,13 +248,26 @@ export async function POST(req: NextRequest) {
       signatureReason: sigCheck.reason,
       endpointOverrideUrl: devCourierOverride,
       smsEndpointOverrideUrl: devSmsOverride,
+      wooRestBaseOverride: devWooRestOverride,
     });
 
     if (result.action === 'skipped_unpaid_or_status') {
       return NextResponse.json(
         {
+          success: true,
+          action: result.action,
           status: 'Skipped',
           reason: result.reason,
+          order: result.order
+            ? {
+                id: result.order.id,
+                invoiceNumber: result.order.invoiceNumber,
+                wcStatus: result.order.wcStatus || null,
+                status: result.order.status,
+                paymentStatus: result.order.paymentStatus || null,
+                courierStatus: result.order.courierStatus || null,
+              }
+            : null,
         },
         { headers: corsHeaders }
       );

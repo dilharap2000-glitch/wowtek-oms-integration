@@ -58,6 +58,7 @@ export interface OrderItem {
     currencyCode?: string;
   };
   replacementPreference?: string;
+  isDigitalGift?: boolean;
 }
 
 export interface StoreMapping {
@@ -139,6 +140,7 @@ export interface Order {
     | 'FAILED'
     | 'COURIER_NOT_REQUIRED'
     | 'MANUAL_REVIEW'
+    | 'PENDING_PAYMENT'
     | 'PENDING_RETRY'
     | 'BOOKING_IN_PROGRESS'
     | 'INDETERMINATE_TIMEOUT';
@@ -156,6 +158,9 @@ export interface Order {
   waybillBookingRef?: string;
   waybillLastRequestRef?: string;
   transExpressResponse?: any;
+  wcStatus?: string;
+  refundedTotal?: number;
+  inventoryDeducted?: boolean;
   notes?: string;
   isPosSale?: boolean;
   baseSubtotal?: number;
@@ -350,6 +355,14 @@ export interface TransExpressWaybill {
   smsRetryCount?: number;
   smsError?: string;
   smsNotificationKey?: string;
+  labelUrl?: string;
+  labelSource?: 'provider_api' | 'internal_dispatch_document';
+  itemsManifest?: Array<{
+    sku?: string;
+    name: string;
+    quantity: number;
+    unitPrice: number;
+  }>;
 }
 
 export type SmsTrackingStatus = 'PENDING' | 'SENT' | 'FAILED';
@@ -524,4 +537,35 @@ export interface WebhookEvent {
   rawPayload: any;
   receivedAt: string;
   errorMessage?: string;
+  resolvedOrderStatus?: string;
+  reconciledAt?: string;
 }
+
+export type WooReconcileDecision =
+  | 'ALREADY_BOOKED'
+  | 'RECOVER_EXISTING_WAYBILL'
+  | 'BOOK_COURIER_AND_SMS'
+  | 'MARK_COURIER_NOT_REQUIRED'
+  | 'MANUAL_REVIEW'
+  | 'UPDATE_STATUS_ONLY'
+  | 'SKIP_STILL_UNPAID';
+
+export interface WooReconcilePreviewItem {
+  wcOrderId: string;
+  invoiceNumber: string;
+  omsOrderId?: string;
+  customerName: string;
+  grossTotal: number;
+  currentWooStatus: string;
+  previousOmsStatus?: string;
+  paymentMethod: string;
+  paymentStatus: string;
+  shippingMethod: string;
+  shippingMethodTitle: string;
+  existingWaybill?: string | null;
+  recoveredWaybillCandidate?: string | null;
+  recoveryDecision: WooReconcileDecision;
+  recoveryReason: string;
+  source: 'woo_rest' | 'oms_and_webhooks' | 'merged';
+}
+

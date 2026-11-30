@@ -20,8 +20,17 @@ import {
   Lock,
   ShieldCheck,
   X,
+  Download,
+  History,
 } from 'lucide-react';
-import { Order, OrderStatus, Product, TransExpressWaybill, WebhookEvent } from '@/types';
+import {
+  Order,
+  OrderStatus,
+  Product,
+  TransExpressWaybill,
+  WebhookEvent,
+  WooReconcilePreviewItem,
+} from '@/types';
 import { WebhookAuditLogSection } from './WebhookAuditLogSection';
 import { A4WarrantyInvoiceModal } from './A4WarrantyInvoiceModal';
 import { ThermalWaybillModal } from './ThermalWaybillModal';
@@ -39,6 +48,7 @@ interface WaybillsTabProps {
   onTriggerTestOrder?: () => Promise<void>;
   onDeleteWaybill?: (id: string) => void;
   onOrderStatusSync?: (rawOrder: any, nextStatus: OrderStatus) => void;
+  onReconcileRefresh?: () => Promise<void> | void;
   onRetryWaybill?: (
     order: Order,
     options?: { allowManualReviewBooking?: boolean }
@@ -72,6 +82,7 @@ export const WaybillsTab: React.FC<WaybillsTabProps> = ({
   onTriggerTestOrder,
   onDeleteWaybill,
   onOrderStatusSync,
+  onReconcileRefresh,
   onRetryWaybill,
   onResendTrackingSms,
 }) => {
@@ -100,6 +111,31 @@ export const WaybillsTab: React.FC<WaybillsTabProps> = ({
     wb: TransExpressWaybill;
     order?: Order;
   } | null>(null);
+
+  // Admin-only WooCommerce Order Reconciliation modal state
+  const [reconcileOpen, setReconcileOpen] = useState(false);
+  const [reconcileDateFrom, setReconcileDateFrom] = useState('');
+  const [reconcileDateTo, setReconcileDateTo] = useState('');
+  const [reconcileLoading, setReconcileLoading] = useState(false);
+  const [reconcileApplying, setReconcileApplying] = useState(false);
+  const [reconcileError, setReconcileError] = useState<string | null>(null);
+  const [reconcileItems, setReconcileItems] = useState<WooReconcilePreviewItem[]>([]);
+  const [reconcileMeta, setReconcileMeta] = useState<{
+    wooRestConfigured: boolean;
+    wooRestError?: string;
+    summary?: Record<string, number>;
+  } | null>(null);
+  const [reconcileSelectedIds, setReconcileSelectedIds] = useState<string[]>([]);
+  const [reconcileApplyReport, setReconcileApplyReport] = useState<{
+    scannedCount: number;
+    waybillsCreatedCount: number;
+    waybillsRecoveredCount: number;
+    smsSentCount: number;
+    courierNotRequiredCount: number;
+    skippedUnpaidCount: number;
+    errorsCount: number;
+  } | null>(null);
+  const [downloadingWaybillKey, setDownloadingWaybillKey] = useState<string | null>(null);
 
   const safeWaybills = waybills || [];
   const safeOrders = orders || [];
@@ -293,11 +329,172 @@ export const WaybillsTab: React.FC<WaybillsTabProps> = ({
         const target = pendingResendTarget;
         setPendingResendTarget(null);
         await executeTrackingSmsResend(target.wb, target.order, data.token);
+      } else if (reconcileOpen) {
+        await runReconcilePreview(data.token);
       }
     } catch (err: any) {
       setAdminAuthError(err?.message || 'Failed to verify administrator passcode.');
     } finally {
       setAdminAuthLoading(false);
+    }
+  };
+
+  const handleDownloadWaybillDocument = async (
+    wb: TransExpressWaybill,
+    format: '4x6' | 'a4'
+  ) => {
+    const key = `${wb.id}-${format}`;
+    setDownloadingWaybillKey(key);
+    try {
+      const lookupId = encodeURIComponent(wb.trackingNumber || wb.id || wb.orderId);
+      const res = await fetch(`/api/waybills/label?id=${lookupId}&format=${format}&download=1`);
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setRetryFeedback({
+          orderId: wb.id,
+          ok: false,
+          message: data?.error || `Failed to generate ${format.toUpperCase()} waybill document.`,
+        });
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      const ext = (res.headers.get('content-type') || '').includes('pdf') ? 'pdf' : 'html';
+      link.download = `WOWTEK-Waybill-${wb.trackingNumber || wb.id}-${format}.${ext}`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      onMarkLabelPrinted(wb.id);
+    } catch (err: any) {
+      setRetryFeedback({
+        orderId: wb.id,
+        ok: false,
+        message: err?.message || 'Waybill download failed.',
+      });
+    } finally {
+      setDownloadingWaybillKey(null);
+    }
+  };
+
+  const openReconcileModal = async () => {
+    setReconcileError(null);
+    setReconcileApplyReport(null);
+    setReconcileOpen(true);
+    try {
+      const authRes = await fetch('/api/admin/auth', { cache: 'no-store' });
+      const authData = await authRes.json().catch(() => ({}));
+      if (typeof authData?.configured === 'boolean') {
+        setAdminPasscodeConfigured(authData.configured);
+      }
+    } catch {
+      // Non-blocking
+    }
+    if (adminToken) {
+      await runReconcilePreview(adminToken);
+    }
+  };
+
+  const runReconcilePreview = async (tokenOverride?: string) => {
+    const tokenToUse = tokenOverride || adminToken;
+    if (!tokenToUse) return;
+    setReconcileLoading(true);
+    setReconcileError(null);
+    setReconcileApplyReport(null);
+    try {
+      const res = await fetch('/api/woocommerce/reconcile', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${tokenToUse}`,
+        },
+        body: JSON.stringify({
+          mode: 'preview',
+          dateFrom: reconcileDateFrom || undefined,
+          dateTo: reconcileDateTo || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        setAdminToken(null);
+        setReconcileError(data?.error || 'Admin authorization required.');
+        return;
+      }
+      if (!res.ok || !data?.ok) {
+        setReconcileError(data?.error || 'Failed to scan WooCommerce orders.');
+        return;
+      }
+      const list: WooReconcilePreviewItem[] = Array.isArray(data.items) ? data.items : [];
+      setReconcileItems(list);
+      setReconcileMeta({
+        wooRestConfigured: Boolean(data.wooRestConfigured),
+        wooRestError: data.wooRestError,
+        summary: data.summary,
+      });
+      setReconcileSelectedIds(
+        list
+          .filter(
+            (it) =>
+              it.recoveryDecision === 'RECOVER_EXISTING_WAYBILL' ||
+              it.recoveryDecision === 'BOOK_COURIER_AND_SMS' ||
+              it.recoveryDecision === 'MARK_COURIER_NOT_REQUIRED' ||
+              it.recoveryDecision === 'UPDATE_STATUS_ONLY'
+          )
+          .map((it) => it.wcOrderId)
+      );
+    } catch (err: any) {
+      setReconcileError(err?.message || 'Reconciliation preview scan failed.');
+    } finally {
+      setReconcileLoading(false);
+    }
+  };
+
+  const runReconcileApply = async () => {
+    if (!adminToken || reconcileSelectedIds.length === 0) return;
+    setReconcileApplying(true);
+    setReconcileError(null);
+    try {
+      const res = await fetch('/api/woocommerce/reconcile', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          mode: 'apply',
+          dateFrom: reconcileDateFrom || undefined,
+          dateTo: reconcileDateTo || undefined,
+          selectedWcOrderIds: reconcileSelectedIds,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        setAdminToken(null);
+        setReconcileError(data?.error || 'Administrator session expired.');
+        return;
+      }
+      if (!res.ok || !data?.ok) {
+        setReconcileError(data?.error || 'Failed to apply WooCommerce reconciliation.');
+        return;
+      }
+      setReconcileApplyReport({
+        scannedCount: Number(data.scannedCount || 0),
+        waybillsCreatedCount: Number(data.waybillsCreatedCount || 0),
+        waybillsRecoveredCount: Number(data.waybillsRecoveredCount || 0),
+        smsSentCount: Number(data.smsSentCount || 0),
+        courierNotRequiredCount: Number(data.courierNotRequiredCount || 0),
+        skippedUnpaidCount: Number(data.skippedUnpaidCount || 0),
+        errorsCount: Number(data.errorsCount || 0),
+      });
+      await runReconcilePreview(adminToken);
+      await onReconcileRefresh?.();
+      onRefreshWebhookEvents?.();
+    } catch (err: any) {
+      setReconcileError(err?.message || 'Failed to apply reconciliation.');
+    } finally {
+      setReconcileApplying(false);
     }
   };
 
@@ -371,7 +568,17 @@ export const WaybillsTab: React.FC<WaybillsTabProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={openReconcileModal}
+            className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+            title="Admin-only: Scan WooCommerce & recover missed or unparsed Trans Express orders"
+          >
+            <History className="w-3.5 h-3.5" />
+            <span>Reconcile WooCommerce Orders</span>
+          </button>
+
           <div className="px-3 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-purple-500/30 text-xs text-[var(--text-secondary)] flex items-center gap-2">
             <span
               className={`w-2 h-2 rounded-full ${
@@ -949,18 +1156,39 @@ export const WaybillsTab: React.FC<WaybillsTabProps> = ({
                       </td>
 
                       <td className="py-3 px-4 text-center">
-                        <div className="flex items-center justify-center gap-1.5">
+                        <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                          <button
+                            onClick={() => handleDownloadWaybillDocument(wb, '4x6')}
+                            disabled={downloadingWaybillKey === `${wb.id}-4x6`}
+                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-subtle)] hover:bg-[var(--border-subtle)] border border-[var(--border-subtle)] text-[var(--text-primary)] disabled:opacity-50 transition-colors"
+                            title="Download 4x6 WOWTEK Dispatch Waybill (with live Trans Express tracking barcode)"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Download Waybill</span>
+                          </button>
+
                           <button
                             onClick={() => handlePrintLabel(wb)}
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                               wb.labelPrinted
                                 ? 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--border-subtle)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)]'
                                 : 'bg-purple-600 text-white hover:bg-purple-500 shadow-sm'
                             }`}
-                            title="Print 100mm x 150mm Daraz-style 4x6 Thermal Label"
+                            title="Print 100mm x 150mm 4x6 Thermal Label"
                           >
                             <Printer className="w-3.5 h-3.5" />
                             <span>{wb.labelPrinted ? 'Reprint 4x6' : 'Print 4x6 Label'}</span>
+                          </button>
+
+                          <button
+                            onClick={() => handleDownloadWaybillDocument(wb, 'a4')}
+                            disabled={downloadingWaybillKey === `${wb.id}-a4`}
+                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-subtle)] hover:bg-[var(--border-subtle)] border border-[var(--border-subtle)] text-[var(--text-primary)] disabled:opacity-50 transition-colors"
+                            title="Download A4 Dispatch Waybill (separate from A4 Warranty Invoice)"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span className="hidden xl:inline">Download A4 Waybill</span>
+                            <span className="xl:hidden">A4 Waybill</span>
                           </button>
 
                           <button
@@ -1070,12 +1298,14 @@ export const WaybillsTab: React.FC<WaybillsTabProps> = ({
       {/* Live WooCommerce Webhook Audit Log & Logistics Dispatch Stream */}
       <WebhookAuditLogSection
         events={(webhookEvents || []).filter((evt) => isWooItem(evt))}
+        orders={orders}
+        waybills={waybills}
         onRefreshEvents={onRefreshWebhookEvents}
         onClearEvents={onClearWebhookEvents}
         onTriggerTestOrder={onTriggerTestOrder}
         onOrderStatusSync={onOrderStatusSync}
         title="Live WooCommerce Webhook Events & Logistics Stream"
-        subtitle="Real-time incoming orders from connected WooCommerce store with automatic Trans Express Waybill generation for paid processing orders."
+        subtitle="Real-time incoming & reconciled WooCommerce orders with automatic Trans Express Waybill booking and SMSlenz confirmations."
       />
 
       {/* A4 Warranty Invoice Modal */}
@@ -1171,6 +1401,285 @@ export const WaybillsTab: React.FC<WaybillsTabProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Admin-Only Reconcile WooCommerce Orders Modal */}
+      {reconcileOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-3 sm:p-5 overflow-y-auto">
+          <div className="w-full max-w-5xl rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-2xl flex flex-col max-h-[92vh]">
+            <div className="p-4 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-purple-50 dark:bg-purple-500/15 border border-purple-200 dark:border-purple-500/30 flex items-center justify-center text-purple-600 dark:text-purple-400">
+                  <History className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                    Admin Reconciliation — Missed &amp; Unparsed WooCommerce Orders
+                  </h3>
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    Preview scan reads authoritative WooCommerce &amp; OMS state without booking. Confirm explicitly to recover waybills, book missed courier shipments, and trigger SMSlenz.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReconcileOpen(false)}
+                className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)]"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 overflow-y-auto space-y-4 flex-1 text-xs">
+              {!adminToken ? (
+                <form
+                  onSubmit={handleAdminPasscodeSubmit}
+                  className="max-w-md mx-auto my-6 p-5 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)] space-y-3"
+                >
+                  <div className="flex items-center gap-2 font-bold text-[var(--text-primary)]">
+                    <Lock className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+                    <span>Administrator Passcode Required</span>
+                  </div>
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    {adminPasscodeConfigured === false
+                      ? 'Set an initial administrator passcode (min 4 characters) to unlock WooCommerce reconciliation.'
+                      : 'Verify your administrator passcode to scan and recover WooCommerce orders.'}
+                  </p>
+                  <input
+                    type="password"
+                    value={adminPasscodeInput}
+                    onChange={(e) => setAdminPasscodeInput(e.target.value)}
+                    placeholder="Enter admin passcode..."
+                    autoFocus
+                    className="w-full px-3 py-2 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-lg text-xs font-mono"
+                  />
+                  {adminAuthError && (
+                    <div className="p-2 rounded bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-700/60 text-rose-700 dark:text-rose-300">
+                      {adminAuthError}
+                    </div>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={adminAuthLoading || adminPasscodeInput.trim().length < 4}
+                    className="w-full py-2 rounded-lg bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white font-semibold flex items-center justify-center gap-1.5"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>{adminAuthLoading ? 'Verifying...' : 'Unlock & Run Preview Scan'}</span>
+                  </button>
+                </form>
+              ) : (
+                <>
+                  {/* Date Range & Preview Scan Controls */}
+                  <div className="flex flex-wrap items-end justify-between gap-3 p-3 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)]">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <div>
+                        <label className="block text-[10px] font-mono text-[var(--text-secondary)] mb-1">
+                          From Date
+                        </label>
+                        <input
+                          type="date"
+                          value={reconcileDateFrom}
+                          onChange={(e) => setReconcileDateFrom(e.target.value)}
+                          className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-mono text-[var(--text-secondary)] mb-1">
+                          To Date
+                        </label>
+                        <input
+                          type="date"
+                          value={reconcileDateTo}
+                          onChange={(e) => setReconcileDateTo(e.target.value)}
+                          className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-mono"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => runReconcilePreview()}
+                        disabled={reconcileLoading || reconcileApplying}
+                        className="mt-4 px-3.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white font-semibold flex items-center gap-1.5"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${reconcileLoading ? 'animate-spin' : ''}`} />
+                        <span>{reconcileLoading ? 'Scanning...' : 'Preview Scan (Read-Only)'}</span>
+                      </button>
+                    </div>
+
+                    {reconcileMeta && (
+                      <div className="text-[11px] font-mono text-[var(--text-secondary)]">
+                        WC REST:{' '}
+                        <span
+                          className={
+                            reconcileMeta.wooRestConfigured
+                              ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                              : 'text-amber-600 dark:text-amber-400 font-semibold'
+                          }
+                        >
+                          {reconcileMeta.wooRestConfigured
+                            ? 'Live API Connected'
+                            : 'Not Configured (Scanning Stored OMS & Webhooks)'}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {reconcileMeta?.wooRestError && (
+                    <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-700/60 text-amber-800 dark:text-amber-300 text-[11px]">
+                      WooCommerce REST warning: {reconcileMeta.wooRestError}
+                    </div>
+                  )}
+
+                  {reconcileError && (
+                    <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-700/60 text-rose-700 dark:text-rose-300 text-[11px]">
+                      {reconcileError}
+                    </div>
+                  )}
+
+                  {reconcileApplyReport && (
+                    <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-700/60 text-emerald-800 dark:text-emerald-200 flex flex-wrap items-center gap-4 font-mono text-[11px]">
+                      <span>Scanned: {reconcileApplyReport.scannedCount}</span>
+                      <span>New Waybills: {reconcileApplyReport.waybillsCreatedCount}</span>
+                      <span>Recovered Waybills: {reconcileApplyReport.waybillsRecoveredCount}</span>
+                      <span>SMS Sent: {reconcileApplyReport.smsSentCount}</span>
+                      <span>Courier Not Required: {reconcileApplyReport.courierNotRequiredCount}</span>
+                      <span>Errors: {reconcileApplyReport.errorsCount}</span>
+                    </div>
+                  )}
+
+                  {/* Preview Table */}
+                  <div className="rounded-xl border border-[var(--border-subtle)] overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="bg-[var(--bg-subtle)] border-b border-[var(--border-subtle)] text-[var(--text-secondary)] text-[10px] uppercase font-mono">
+                          <th className="py-2.5 px-3">Select</th>
+                          <th className="py-2.5 px-3">WooCommerce Order ID</th>
+                          <th className="py-2.5 px-3">Current WC Status</th>
+                          <th className="py-2.5 px-3">Payment Status</th>
+                          <th className="py-2.5 px-3">Shipping Method</th>
+                          <th className="py-2.5 px-3">Existing Waybill</th>
+                          <th className="py-2.5 px-3">Recovery Decision</th>
+                          <th className="py-2.5 px-3">Recovery Reason</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border-subtle)]">
+                        {reconcileItems.length === 0 ? (
+                          <tr>
+                            <td colSpan={8} className="py-8 text-center text-[var(--text-secondary)]">
+                              {reconcileLoading
+                                ? 'Scanning WooCommerce & OMS order records...'
+                                : 'No orders scanned yet. Click Preview Scan above.'}
+                            </td>
+                          </tr>
+                        ) : (
+                          reconcileItems.map((it) => {
+                            const lockedBooked = it.recoveryDecision === 'ALREADY_BOOKED';
+                            const checked = reconcileSelectedIds.includes(it.wcOrderId);
+                            return (
+                              <tr key={`rec-${it.wcOrderId}`} className="hover:bg-[var(--bg-subtle)]/40">
+                                <td className="py-2.5 px-3">
+                                  <input
+                                    type="checkbox"
+                                    disabled={lockedBooked}
+                                    checked={!lockedBooked && checked}
+                                    onChange={(e) => {
+                                      if (e.target.checked) {
+                                        setReconcileSelectedIds((prev) =>
+                                          Array.from(new Set([...prev, it.wcOrderId]))
+                                        );
+                                      } else {
+                                        setReconcileSelectedIds((prev) =>
+                                          prev.filter((id) => id !== it.wcOrderId)
+                                        );
+                                      }
+                                    }}
+                                  />
+                                </td>
+                                <td className="py-2.5 px-3 font-mono">
+                                  <div className="font-bold text-[var(--text-primary)]">{it.invoiceNumber}</div>
+                                  <div className="text-[10px] text-[var(--text-secondary)]">
+                                    WC #{it.wcOrderId} · {it.customerName}
+                                  </div>
+                                </td>
+                                <td className="py-2.5 px-3 font-mono">{it.currentWooStatus}</td>
+                                <td className="py-2.5 px-3 font-mono">{it.paymentStatus}</td>
+                                <td className="py-2.5 px-3 font-mono">
+                                  <div>{it.shippingMethodTitle}</div>
+                                  <div className="text-[10px] text-[var(--text-secondary)]">
+                                    {it.shippingMethod}
+                                  </div>
+                                </td>
+                                <td className="py-2.5 px-3 font-mono">
+                                  {it.existingWaybill ? (
+                                    <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                                      {it.existingWaybill}
+                                    </span>
+                                  ) : it.recoveredWaybillCandidate ? (
+                                    <span className="text-purple-600 dark:text-purple-400 font-semibold">
+                                      Found: {it.recoveredWaybillCandidate}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[var(--text-secondary)]">None</span>
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-3 font-mono">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                                      it.recoveryDecision === 'RECOVER_EXISTING_WAYBILL' ||
+                                      it.recoveryDecision === 'BOOK_COURIER_AND_SMS'
+                                        ? 'bg-purple-100 text-purple-800 dark:bg-purple-500/20 dark:text-purple-300'
+                                        : it.recoveryDecision === 'ALREADY_BOOKED'
+                                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'
+                                        : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+                                    }`}
+                                  >
+                                    {it.recoveryDecision}
+                                  </span>
+                                </td>
+                                <td className="py-2.5 px-3 text-[11px] text-[var(--text-secondary)] max-w-xs">
+                                  {it.recoveryReason}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="p-4 border-t border-[var(--border-subtle)] bg-[var(--bg-subtle)] flex flex-wrap items-center justify-between gap-3">
+              <div className="text-[11px] text-[var(--text-secondary)] font-mono">
+                Selected: {reconcileSelectedIds.length} actionable order(s) · Existing booked waybills are strictly protected from re-booking.
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setReconcileOpen(false)}
+                  className="px-3.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-medium"
+                >
+                  Close
+                </button>
+                {adminToken && (
+                  <button
+                    type="button"
+                    disabled={reconcileApplying || reconcileSelectedIds.length === 0}
+                    onClick={runReconcileApply}
+                    className="px-4 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>
+                      {reconcileApplying
+                        ? 'Recovering Orders...'
+                        : `Confirm & Recover (${reconcileSelectedIds.length})`}
+                    </span>
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       )}

@@ -1,6 +1,1012 @@
 {
   "orders": [
     {
+      "id": "ord-wc-990015",
+      "invoiceNumber": "WT-WC-990015",
+      "wcOrderId": "990015",
+      "channel": "woocommerce",
+      "customerName": "Legacy Recovery Test",
+      "customerPhone": "+94771234567",
+      "deliveryAddress": "10 Recovery Lane",
+      "city": "Colombo",
+      "status": "Processing",
+      "wcStatus": "processing",
+      "grossTotal": 7500,
+      "netTotal": 7500,
+      "paymentGateway": "payhere",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Courier Delivery",
+      "courierDecision": "COURIER_DELIVERY",
+      "courierStatus": "BOOKED",
+      "courierCodAmount": 0,
+      "waybillGenerated": true,
+      "items": [
+        {
+          "sku": "E2E-LEGACY",
+          "barcode": "4793771701980",
+          "name": "Legacy Router",
+          "quantity": 1,
+          "unitPrice": 7500,
+          "costPrice": 0,
+          "isRegistered": false
+        }
+      ],
+      "createdAt": "2026-11-30T09:23:25.575Z",
+      "updatedAt": "2026-11-30T09:23:27.956Z",
+      "_id": "6b0d408d30011d93858b39f1",
+      "refundedTotal": 0,
+      "channelName": "WooCommerce Store",
+      "paymentGatewayName": "PayHere Online Gateway",
+      "platformFeePercent": 0,
+      "platformFeeAmount": 0,
+      "gatewayFeePercent": 3,
+      "gatewayFeeAmount": 225,
+      "courierFee": 350,
+      "costOfGoods": 0,
+      "netProfit": 0,
+      "profitStatus": "Pending / Inventory Not Found",
+      "hasUnregisteredItems": true,
+      "unregisteredItemsCount": 1,
+      "isPaid": true,
+      "datePaid": null,
+      "paymentStatus": "Paid",
+      "shippingInstanceId": "",
+      "courierDecisionReason": "Courier Delivery matched by shipping method ID 'flat_rate' (Courier Delivery)",
+      "waybillNumber": "TESTREC777",
+      "waybillId": "TESTREC777",
+      "transExpressTrackingNumber": "TESTREC777",
+      "waybillBookingRef": "WT-TE-WC-990015",
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "smsRetryCount": 0,
+      "smsNotificationKey": "990015::TESTREC777::TRANS_EXPRESS_TRACKING",
+      "smsConfirmationSent": true,
+      "smsCampaignId": "CMP-E2E-8",
+      "smsSentAt": "2026-11-30T09:23:27.866Z"
+    },
+    {
+      "id": "ord-wc-990014",
+      "invoiceNumber": "WT-WC-990014",
+      "wcOrderId": "990014",
+      "wcStatus": "processing",
+      "refundedTotal": 0,
+      "channel": "woocommerce",
+      "channelName": "WooCommerce Store",
+      "paymentGateway": "payhere",
+      "paymentGatewayName": "PayHere Online Gateway",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "deliveryAddress": "123 Galle Road",
+      "city": "Colombo",
+      "items": [
+        {
+          "sku": "WT-KEY-KEYCHRON-K2",
+          "barcode": "4792038100593",
+          "name": "Wireless Mechanical Keyboard",
+          "quantity": 1,
+          "unitPrice": 9500,
+          "costPrice": 0,
+          "isRegistered": false
+        }
+      ],
+      "grossTotal": 10000,
+      "platformFeePercent": 0,
+      "platformFeeAmount": 0,
+      "gatewayFeePercent": 3,
+      "gatewayFeeAmount": 300,
+      "courierFee": 500,
+      "costOfGoods": 24000,
+      "netProfit": -14800,
+      "profitStatus": "Calculated",
+      "hasUnregisteredItems": false,
+      "unregisteredItemsCount": 0,
+      "status": "Processing",
+      "isPaid": true,
+      "datePaid": "2026-11-30T09:23:23.233Z",
+      "paymentStatus": "Paid",
+      "transactionId": "TX-990014",
+      "shippingMethod": "custom_drone_express",
+      "shippingMethodTitle": "Drone Mystery Shipping",
+      "shippingInstanceId": "99",
+      "courierDecision": "MANUAL_REVIEW",
+      "courierDecisionReason": "Unknown shipping method 'custom_drone_express:99' (Drone Mystery Shipping) is not mapped to Courier Delivery or Store Pickup — marked for manual review.",
+      "courierCodAmount": 0,
+      "waybillGenerated": true,
+      "waybillNumber": "MOCKWB107",
+      "waybillId": "MOCKWB107",
+      "transExpressTrackingNumber": "MOCKWB107",
+      "courierStatus": "BOOKED",
+      "waybillBookingRef": "WT-TE-WC-990014",
+      "smsConfirmationSent": true,
+      "createdAt": "2026-11-30T09:23:23.233Z",
+      "updatedAt": "2026-11-30T09:23:35.165Z",
+      "notes": "Live WooCommerce Order #990014. Event: waybill.manual_review_approved. Manual Review Approved by Admin. [Trans Express Waybill: MOCKWB107]",
+      "_id": "6b0d408b30011d93858b39eb",
+      "waybillAttempts": 1,
+      "waybillLastAttemptAt": "2026-11-30T09:23:24.094Z",
+      "waybillLastRequestRef": "WT-TE-WC-990014 | http://127.0.0.1:18907/api/orders/upload/single-auto | src:env",
+      "transExpressResponse": {
+        "status": "success",
+        "message": "Record successfully added",
+        "order": {
+          "waybill_id": "MOCKWB107",
+          "tracking_number": "MOCKWB107"
+        }
+      },
+      "inventoryDeducted": true,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "smsRetryCount": 0,
+      "smsNotificationKey": "990014::MOCKWB107::TRANS_EXPRESS_TRACKING",
+      "smsCampaignId": "CMP-E2E-7",
+      "smsSentAt": "2026-11-30T09:23:24.655Z"
+    },
+    {
+      "id": "ord-wc-990013",
+      "invoiceNumber": "WT-WC-990013",
+      "wcOrderId": "990013",
+      "wcStatus": "processing",
+      "refundedTotal": 0,
+      "channel": "woocommerce",
+      "channelName": "WooCommerce Store",
+      "paymentGateway": "payhere",
+      "paymentGatewayName": "PayHere Online Gateway",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "deliveryAddress": "123 Galle Road",
+      "city": "Colombo",
+      "items": [
+        {
+          "sku": "HW-MOUSE-1",
+          "barcode": "4796625081015",
+          "name": "Pro Gaming Mouse",
+          "quantity": 1,
+          "unitPrice": 8500,
+          "costPrice": 0,
+          "isRegistered": false
+        },
+        {
+          "sku": "GC-2500",
+          "barcode": "4797341196902",
+          "name": "Digital Gift Card 2500",
+          "quantity": 1,
+          "unitPrice": 2500,
+          "costPrice": 0,
+          "isRegistered": false,
+          "isDigitalGift": true
+        }
+      ],
+      "grossTotal": 11000,
+      "platformFeePercent": 0,
+      "platformFeeAmount": 0,
+      "gatewayFeePercent": 3,
+      "gatewayFeeAmount": 330,
+      "courierFee": 500,
+      "costOfGoods": 0,
+      "netProfit": 0,
+      "profitStatus": "Pending / Inventory Not Found",
+      "hasUnregisteredItems": true,
+      "unregisteredItemsCount": 1,
+      "status": "Processing",
+      "isPaid": true,
+      "datePaid": "2026-11-30T09:23:21.809Z",
+      "paymentStatus": "Paid",
+      "transactionId": "TX-990013",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "COURIER_DELIVERY",
+      "courierDecisionReason": "Courier Delivery matched by shipping method ID 'flat_rate' (Standard Courier Delivery) (Mixed order: shipping 1 physical item(s); 1 digital/eGift item(s) excluded from parcel)",
+      "courierCodAmount": 0,
+      "createdAt": "2026-11-30T09:23:21.809Z",
+      "updatedAt": "2026-11-30T09:23:34.705Z",
+      "waybillGenerated": true,
+      "waybillNumber": "MOCKWB106",
+      "waybillId": "MOCKWB106",
+      "transExpressTrackingNumber": "MOCKWB106",
+      "courierStatus": "BOOKED",
+      "waybillAttempts": 1,
+      "waybillLastAttemptAt": "2026-11-30T09:23:21.910Z",
+      "waybillBookingRef": "WT-TE-WC-990013",
+      "waybillLastRequestRef": "WT-TE-WC-990013 | http://127.0.0.1:18907/api/orders/upload/single-auto | src:env",
+      "transExpressResponse": {
+        "status": "success",
+        "message": "Record successfully added",
+        "order": {
+          "waybill_id": "MOCKWB106",
+          "tracking_number": "MOCKWB106"
+        }
+      },
+      "inventoryDeducted": true,
+      "smsConfirmationSent": true,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "notes": "Live WooCommerce Order #990013. Event: order.created. No signature header present (Lenient test mode accepted - order processed). [Trans Express Waybill: MOCKWB106]",
+      "smsRetryCount": 0,
+      "smsNotificationKey": "990013::MOCKWB106::TRANS_EXPRESS_TRACKING",
+      "smsCampaignId": "CMP-E2E-6",
+      "smsSentAt": "2026-11-30T09:23:22.457Z",
+      "_id": "6b0d408a30011d93858b39e7"
+    },
+    {
+      "id": "ord-wc-990012",
+      "invoiceNumber": "WT-WC-990012",
+      "wcOrderId": "990012",
+      "wcStatus": "processing",
+      "refundedTotal": 0,
+      "channel": "woocommerce",
+      "channelName": "WooCommerce Store",
+      "paymentGateway": "payhere",
+      "paymentGatewayName": "PayHere Online Gateway",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "deliveryAddress": "123 Galle Road",
+      "city": "Colombo",
+      "items": [
+        {
+          "sku": "GC-5000",
+          "barcode": "4798391308821",
+          "name": "WOWTEK eGift Card",
+          "quantity": 1,
+          "unitPrice": 5000,
+          "costPrice": 0,
+          "isRegistered": false,
+          "isDigitalGift": true
+        }
+      ],
+      "grossTotal": 10000,
+      "platformFeePercent": 0,
+      "platformFeeAmount": 0,
+      "gatewayFeePercent": 3,
+      "gatewayFeeAmount": 300,
+      "courierFee": 0,
+      "costOfGoods": 0,
+      "netProfit": 9700,
+      "profitStatus": "Calculated",
+      "hasUnregisteredItems": false,
+      "unregisteredItemsCount": 0,
+      "status": "Processing",
+      "isPaid": true,
+      "datePaid": "2026-11-30T09:23:21.325Z",
+      "paymentStatus": "Paid",
+      "transactionId": "TX-990012",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "NON_PHYSICAL_GIFT",
+      "courierDecisionReason": "Gift Card / Digital Order Only – Courier Not Required",
+      "courierCodAmount": 0,
+      "waybillGenerated": false,
+      "courierStatus": "COURIER_NOT_REQUIRED",
+      "courierSkipReason": "Gift Card / Digital Order Only – Courier Not Required",
+      "waybillBookingRef": "WT-TE-WC-990012",
+      "smsConfirmationSent": false,
+      "createdAt": "2026-11-30T09:23:21.325Z",
+      "updatedAt": "2026-11-30T09:23:34.333Z",
+      "notes": "Live WooCommerce Order #990012. Gift Card / Digital Order Only – Courier Not Required.",
+      "_id": "6b0d408930011d93858b39e5"
+    },
+    {
+      "id": "ord-wc-990011",
+      "invoiceNumber": "WT-WC-990011",
+      "wcOrderId": "990011",
+      "wcStatus": "processing",
+      "refundedTotal": 0,
+      "channel": "woocommerce",
+      "channelName": "WooCommerce Store",
+      "paymentGateway": "payhere",
+      "paymentGatewayName": "PayHere Online Gateway",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "deliveryAddress": "123 Galle Road",
+      "city": "Colombo",
+      "items": [
+        {
+          "sku": "WT-KEY-KEYCHRON-K2",
+          "barcode": "4792038100593",
+          "name": "Wireless Mechanical Keyboard",
+          "quantity": 1,
+          "unitPrice": 9500,
+          "costPrice": 0,
+          "isRegistered": false
+        }
+      ],
+      "grossTotal": 10000,
+      "platformFeePercent": 0,
+      "platformFeeAmount": 0,
+      "gatewayFeePercent": 3,
+      "gatewayFeeAmount": 300,
+      "courierFee": 0,
+      "costOfGoods": 24000,
+      "netProfit": -14300,
+      "profitStatus": "Calculated",
+      "hasUnregisteredItems": false,
+      "unregisteredItemsCount": 0,
+      "status": "Processing",
+      "isPaid": true,
+      "datePaid": "2026-11-30T09:23:20.839Z",
+      "paymentStatus": "Paid",
+      "transactionId": "TX-990011",
+      "shippingMethod": "local_pickup",
+      "shippingMethodTitle": "Store Pickup",
+      "shippingInstanceId": "2",
+      "courierDecision": "STORE_PICKUP",
+      "courierDecisionReason": "Store Pickup matched by shipping method ID 'local_pickup' (Store Pickup) – Courier Not Required",
+      "courierCodAmount": 0,
+      "waybillGenerated": false,
+      "courierStatus": "COURIER_NOT_REQUIRED",
+      "courierSkipReason": "Store Pickup matched by shipping method ID 'local_pickup' (Store Pickup) – Courier Not Required",
+      "waybillBookingRef": "WT-TE-WC-990011",
+      "smsConfirmationSent": false,
+      "createdAt": "2026-11-30T09:23:20.839Z",
+      "updatedAt": "2026-11-30T09:23:33.951Z",
+      "notes": "Live WooCommerce Order #990011. Store Pickup matched by shipping method ID 'local_pickup' (Store Pickup) – Courier Not Required.",
+      "_id": "6b0d408930011d93858b39e3"
+    },
+    {
+      "id": "ord-wc-990010",
+      "invoiceNumber": "WT-WC-990010",
+      "wcOrderId": "990010",
+      "wcStatus": "refunded",
+      "refundedTotal": 10000,
+      "channel": "woocommerce",
+      "channelName": "WooCommerce Store",
+      "paymentGateway": "payhere",
+      "paymentGatewayName": "PayHere Online Gateway",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "deliveryAddress": "123 Galle Road",
+      "city": "Colombo",
+      "items": [
+        {
+          "sku": "WT-KEY-KEYCHRON-K2",
+          "barcode": "4792038100593",
+          "name": "Wireless Mechanical Keyboard",
+          "quantity": 1,
+          "unitPrice": 9500,
+          "costPrice": 0,
+          "isRegistered": false
+        }
+      ],
+      "grossTotal": 10000,
+      "platformFeePercent": 0,
+      "platformFeeAmount": 0,
+      "gatewayFeePercent": 3,
+      "gatewayFeeAmount": 300,
+      "courierFee": 0,
+      "costOfGoods": 24000,
+      "netProfit": -14300,
+      "profitStatus": "Calculated",
+      "hasUnregisteredItems": false,
+      "unregisteredItemsCount": 0,
+      "status": "Returned",
+      "isPaid": false,
+      "datePaid": "2026-11-30T09:23:19.376Z",
+      "paymentStatus": "Refunded",
+      "transactionId": "TX-990010",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "UNPAID_SKIPPED",
+      "courierDecisionReason": "Order refunded in WooCommerce (refunded). Courier booking disabled.",
+      "courierCodAmount": 0,
+      "waybillGenerated": false,
+      "courierStatus": "COURIER_NOT_REQUIRED",
+      "courierSkipReason": "Order refunded in WooCommerce (refunded). Courier booking disabled.",
+      "waybillBookingRef": "WT-TE-WC-990010",
+      "createdAt": "2026-11-30T09:23:19.376Z",
+      "updatedAt": "2026-11-30T09:23:33.577Z",
+      "notes": "Live WooCommerce Order #990010 (WC: refunded). Order refunded in WooCommerce (refunded). Courier booking disabled.",
+      "_id": "6b0d408830011d93858b39e1"
+    },
+    {
+      "id": "ord-wc-990009",
+      "invoiceNumber": "WT-WC-990009",
+      "wcOrderId": "990009",
+      "wcStatus": "failed",
+      "refundedTotal": 0,
+      "channel": "woocommerce",
+      "channelName": "WooCommerce Store",
+      "paymentGateway": "payhere",
+      "paymentGatewayName": "PayHere Online Gateway",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "deliveryAddress": "123 Galle Road",
+      "city": "Colombo",
+      "items": [
+        {
+          "sku": "WT-KEY-KEYCHRON-K2",
+          "barcode": "4792038100593",
+          "name": "Wireless Mechanical Keyboard",
+          "quantity": 1,
+          "unitPrice": 9500,
+          "costPrice": 0,
+          "isRegistered": false
+        }
+      ],
+      "grossTotal": 10000,
+      "platformFeePercent": 0,
+      "platformFeeAmount": 0,
+      "gatewayFeePercent": 3,
+      "gatewayFeeAmount": 300,
+      "courierFee": 0,
+      "costOfGoods": 24000,
+      "netProfit": -14300,
+      "profitStatus": "Calculated",
+      "hasUnregisteredItems": false,
+      "unregisteredItemsCount": 0,
+      "status": "Cancelled",
+      "isPaid": false,
+      "datePaid": "2026-11-30T09:23:19.376Z",
+      "paymentStatus": "Failed",
+      "transactionId": "TX-990009",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "UNPAID_SKIPPED",
+      "courierDecisionReason": "WooCommerce payment failed. Courier booking disabled.",
+      "courierCodAmount": 0,
+      "waybillGenerated": false,
+      "courierStatus": "COURIER_NOT_REQUIRED",
+      "courierSkipReason": "WooCommerce payment failed. Courier booking disabled.",
+      "waybillBookingRef": "WT-TE-WC-990009",
+      "createdAt": "2026-11-30T09:23:19.376Z",
+      "updatedAt": "2026-11-30T09:23:33.198Z",
+      "notes": "Live WooCommerce Order #990009 (WC: failed). WooCommerce payment failed. Courier booking disabled.",
+      "_id": "6b0d408830011d93858b39df"
+    },
+    {
+      "id": "ord-wc-990008",
+      "invoiceNumber": "WT-WC-990008",
+      "wcOrderId": "990008",
+      "wcStatus": "cancelled",
+      "refundedTotal": 0,
+      "channel": "woocommerce",
+      "channelName": "WooCommerce Store",
+      "paymentGateway": "payhere",
+      "paymentGatewayName": "PayHere Online Gateway",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "deliveryAddress": "123 Galle Road",
+      "city": "Colombo",
+      "items": [
+        {
+          "sku": "WT-KEY-KEYCHRON-K2",
+          "barcode": "4792038100593",
+          "name": "Wireless Mechanical Keyboard",
+          "quantity": 1,
+          "unitPrice": 9500,
+          "costPrice": 0,
+          "isRegistered": false
+        }
+      ],
+      "grossTotal": 10000,
+      "platformFeePercent": 0,
+      "platformFeeAmount": 0,
+      "gatewayFeePercent": 3,
+      "gatewayFeeAmount": 300,
+      "courierFee": 0,
+      "costOfGoods": 24000,
+      "netProfit": -14300,
+      "profitStatus": "Calculated",
+      "hasUnregisteredItems": false,
+      "unregisteredItemsCount": 0,
+      "status": "Cancelled",
+      "isPaid": false,
+      "datePaid": "2026-11-30T09:23:19.376Z",
+      "paymentStatus": "Cancelled",
+      "transactionId": "TX-990008",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "UNPAID_SKIPPED",
+      "courierDecisionReason": "Order cancelled in WooCommerce. Courier booking disabled.",
+      "courierCodAmount": 0,
+      "waybillGenerated": false,
+      "courierStatus": "COURIER_NOT_REQUIRED",
+      "courierSkipReason": "Order cancelled in WooCommerce. Courier booking disabled.",
+      "waybillBookingRef": "WT-TE-WC-990008",
+      "createdAt": "2026-11-30T09:23:19.376Z",
+      "updatedAt": "2026-11-30T09:23:32.828Z",
+      "notes": "Live WooCommerce Order #990008 (WC: cancelled). Order cancelled in WooCommerce. Courier booking disabled.",
+      "_id": "6b0d408730011d93858b39dc"
+    },
+    {
+      "id": "ord-wc-990007",
+      "invoiceNumber": "WT-WC-990007",
+      "wcOrderId": "990007",
+      "wcStatus": "on-hold",
+      "refundedTotal": 0,
+      "channel": "woocommerce",
+      "channelName": "WooCommerce Store",
+      "paymentGateway": "payhere",
+      "paymentGatewayName": "PayHere Online Gateway",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "deliveryAddress": "123 Galle Road",
+      "city": "Colombo",
+      "items": [
+        {
+          "sku": "WT-KEY-KEYCHRON-K2",
+          "barcode": "4792038100593",
+          "name": "Wireless Mechanical Keyboard",
+          "quantity": 1,
+          "unitPrice": 9500,
+          "costPrice": 0,
+          "isRegistered": false
+        }
+      ],
+      "grossTotal": 10000,
+      "platformFeePercent": 0,
+      "platformFeeAmount": 0,
+      "gatewayFeePercent": 3,
+      "gatewayFeeAmount": 300,
+      "courierFee": 0,
+      "costOfGoods": 24000,
+      "netProfit": -14300,
+      "profitStatus": "Calculated",
+      "hasUnregisteredItems": false,
+      "unregisteredItemsCount": 0,
+      "status": "Pending",
+      "isPaid": false,
+      "datePaid": null,
+      "paymentStatus": "On-Hold",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "UNPAID_SKIPPED",
+      "courierDecisionReason": "Order status is on-hold (awaiting payment verification in WooCommerce).",
+      "courierCodAmount": 0,
+      "waybillGenerated": false,
+      "courierStatus": "PENDING_PAYMENT",
+      "courierSkipReason": "Order status is on-hold (awaiting payment verification in WooCommerce).",
+      "waybillBookingRef": "WT-TE-WC-990007",
+      "createdAt": "2026-11-30T09:23:18.612Z",
+      "updatedAt": "2026-11-30T09:23:32.460Z",
+      "notes": "Live WooCommerce Order #990007 (WC: on-hold). Order status is on-hold (awaiting payment verification in WooCommerce).",
+      "_id": "6b0d408730011d93858b39da"
+    },
+    {
+      "id": "ord-wc-990006",
+      "invoiceNumber": "WT-WC-990006",
+      "wcOrderId": "990006",
+      "wcStatus": "pending",
+      "refundedTotal": 0,
+      "channel": "woocommerce",
+      "channelName": "WooCommerce Store",
+      "paymentGateway": "payhere",
+      "paymentGatewayName": "PayHere Online Gateway",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "deliveryAddress": "123 Galle Road",
+      "city": "Colombo",
+      "items": [
+        {
+          "sku": "WT-KEY-KEYCHRON-K2",
+          "barcode": "4792038100593",
+          "name": "Wireless Mechanical Keyboard",
+          "quantity": 1,
+          "unitPrice": 9500,
+          "costPrice": 0,
+          "isRegistered": false
+        }
+      ],
+      "grossTotal": 10000,
+      "platformFeePercent": 0,
+      "platformFeeAmount": 0,
+      "gatewayFeePercent": 3,
+      "gatewayFeeAmount": 300,
+      "courierFee": 0,
+      "costOfGoods": 24000,
+      "netProfit": -14300,
+      "profitStatus": "Calculated",
+      "hasUnregisteredItems": false,
+      "unregisteredItemsCount": 0,
+      "status": "Pending",
+      "isPaid": false,
+      "datePaid": null,
+      "paymentStatus": "Pending",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "UNPAID_SKIPPED",
+      "courierDecisionReason": "Order status is pending payment in WooCommerce.",
+      "courierCodAmount": 0,
+      "waybillGenerated": false,
+      "courierStatus": "PENDING_PAYMENT",
+      "courierSkipReason": "Order status is pending payment in WooCommerce.",
+      "waybillBookingRef": "WT-TE-WC-990006",
+      "createdAt": "2026-11-30T09:23:18.612Z",
+      "updatedAt": "2026-11-30T09:23:32.189Z",
+      "notes": "Live WooCommerce Order #990006 (WC: pending). Order status is pending payment in WooCommerce.",
+      "_id": "6b0d408630011d93858b39d8"
+    },
+    {
+      "id": "ord-wc-990005",
+      "invoiceNumber": "WT-WC-990005",
+      "wcOrderId": "990005",
+      "wcStatus": "processing",
+      "refundedTotal": 0,
+      "channel": "woocommerce",
+      "channelName": "WooCommerce Store",
+      "paymentGateway": "cash_cod",
+      "paymentGatewayName": "Cash on Delivery (COD)",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "deliveryAddress": "123 Galle Road",
+      "city": "Colombo",
+      "items": [
+        {
+          "sku": "WT-KEY-KEYCHRON-K2",
+          "barcode": "4792038100593",
+          "name": "Wireless Mechanical Keyboard",
+          "quantity": 1,
+          "unitPrice": 9500,
+          "costPrice": 0,
+          "isRegistered": false
+        }
+      ],
+      "grossTotal": 20000,
+      "platformFeePercent": 0,
+      "platformFeeAmount": 0,
+      "gatewayFeePercent": 0,
+      "gatewayFeeAmount": 0,
+      "courierFee": 500,
+      "costOfGoods": 24000,
+      "netProfit": -4500,
+      "profitStatus": "Calculated",
+      "hasUnregisteredItems": false,
+      "unregisteredItemsCount": 0,
+      "status": "Processing",
+      "isPaid": true,
+      "datePaid": "2026-11-30T09:23:17.696Z",
+      "paymentStatus": "Paid",
+      "transactionId": "TX-990005",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "COURIER_DELIVERY",
+      "courierDecisionReason": "Courier Delivery matched by shipping method ID 'flat_rate' (Standard Courier Delivery)",
+      "courierCodAmount": 15000,
+      "createdAt": "2026-11-30T09:23:17.696Z",
+      "updatedAt": "2026-11-30T09:23:31.815Z",
+      "waybillGenerated": true,
+      "waybillNumber": "MOCKWB105",
+      "waybillId": "MOCKWB105",
+      "transExpressTrackingNumber": "MOCKWB105",
+      "courierStatus": "BOOKED",
+      "waybillAttempts": 1,
+      "waybillLastAttemptAt": "2026-11-30T09:23:17.780Z",
+      "waybillBookingRef": "WT-TE-WC-990005",
+      "waybillLastRequestRef": "WT-TE-WC-990005 | http://127.0.0.1:18907/api/orders/upload/single-auto | src:env",
+      "transExpressResponse": {
+        "status": "success",
+        "message": "Record successfully added",
+        "order": {
+          "waybill_id": "MOCKWB105",
+          "tracking_number": "MOCKWB105"
+        }
+      },
+      "inventoryDeducted": true,
+      "smsConfirmationSent": true,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "notes": "Live WooCommerce Order #990005. Event: order.created. No signature header present (Lenient test mode accepted - order processed). [Trans Express Waybill: MOCKWB105]",
+      "smsRetryCount": 0,
+      "smsNotificationKey": "990005::MOCKWB105::TRANS_EXPRESS_TRACKING",
+      "smsCampaignId": "CMP-E2E-5",
+      "smsSentAt": "2026-11-30T09:23:18.297Z",
+      "_id": "6b0d408630011d93858b39d4"
+    },
+    {
+      "id": "ord-wc-990004",
+      "invoiceNumber": "WT-WC-990004",
+      "wcOrderId": "990004",
+      "wcStatus": "processing",
+      "refundedTotal": 0,
+      "channel": "woocommerce",
+      "channelName": "WooCommerce Store",
+      "paymentGateway": "cash_cod",
+      "paymentGatewayName": "Cash on Delivery (COD)",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "deliveryAddress": "123 Galle Road",
+      "city": "Colombo",
+      "items": [
+        {
+          "sku": "WT-KEY-KEYCHRON-K2",
+          "barcode": "4792038100593",
+          "name": "Wireless Mechanical Keyboard",
+          "quantity": 1,
+          "unitPrice": 9500,
+          "costPrice": 0,
+          "isRegistered": false
+        }
+      ],
+      "grossTotal": 12500,
+      "platformFeePercent": 0,
+      "platformFeeAmount": 0,
+      "gatewayFeePercent": 0,
+      "gatewayFeeAmount": 0,
+      "courierFee": 500,
+      "costOfGoods": 24000,
+      "netProfit": -12000,
+      "profitStatus": "Calculated",
+      "hasUnregisteredItems": false,
+      "unregisteredItemsCount": 0,
+      "status": "Processing",
+      "isPaid": true,
+      "datePaid": null,
+      "paymentStatus": "Paid",
+      "transactionId": "TX-990004",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "COURIER_DELIVERY",
+      "courierDecisionReason": "Courier Delivery matched by shipping method ID 'flat_rate' (Standard Courier Delivery)",
+      "courierCodAmount": 12500,
+      "createdAt": "2026-11-30T09:23:16.299Z",
+      "updatedAt": "2026-11-30T09:23:31.352Z",
+      "waybillGenerated": true,
+      "waybillNumber": "MOCKWB104",
+      "waybillId": "MOCKWB104",
+      "transExpressTrackingNumber": "MOCKWB104",
+      "courierStatus": "BOOKED",
+      "waybillAttempts": 1,
+      "waybillLastAttemptAt": "2026-11-30T09:23:16.400Z",
+      "waybillBookingRef": "WT-TE-WC-990004",
+      "waybillLastRequestRef": "WT-TE-WC-990004 | http://127.0.0.1:18907/api/orders/upload/single-auto | src:env",
+      "transExpressResponse": {
+        "status": "success",
+        "message": "Record successfully added",
+        "order": {
+          "waybill_id": "MOCKWB104",
+          "tracking_number": "MOCKWB104"
+        }
+      },
+      "inventoryDeducted": true,
+      "smsConfirmationSent": true,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "notes": "Live WooCommerce Order #990004. Event: order.created. No signature header present (Lenient test mode accepted - order processed). [Trans Express Waybill: MOCKWB104]",
+      "smsRetryCount": 0,
+      "smsNotificationKey": "990004::MOCKWB104::TRANS_EXPRESS_TRACKING",
+      "smsCampaignId": "CMP-E2E-4",
+      "smsSentAt": "2026-11-30T09:23:17.400Z",
+      "_id": "6b0d408430011d93858b39d0"
+    },
+    {
+      "id": "ord-wc-990003",
+      "invoiceNumber": "WT-WC-990003",
+      "wcOrderId": "990003",
+      "wcStatus": "completed",
+      "refundedTotal": 0,
+      "channel": "woocommerce",
+      "channelName": "WooCommerce Store",
+      "paymentGateway": "onepay",
+      "paymentGatewayName": "OnePay Sri Lanka",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "deliveryAddress": "123 Galle Road",
+      "city": "Colombo",
+      "items": [
+        {
+          "sku": "WT-KEY-KEYCHRON-K2",
+          "barcode": "4792038100593",
+          "name": "Wireless Mechanical Keyboard",
+          "quantity": 1,
+          "unitPrice": 9500,
+          "costPrice": 0,
+          "isRegistered": false
+        }
+      ],
+      "grossTotal": 10000,
+      "platformFeePercent": 0,
+      "platformFeeAmount": 0,
+      "gatewayFeePercent": 3,
+      "gatewayFeeAmount": 300,
+      "courierFee": 500,
+      "costOfGoods": 24000,
+      "netProfit": -14800,
+      "profitStatus": "Calculated",
+      "hasUnregisteredItems": false,
+      "unregisteredItemsCount": 0,
+      "status": "Completed",
+      "isPaid": true,
+      "datePaid": "2026-11-30T09:23:15.339Z",
+      "paymentStatus": "Paid",
+      "transactionId": "TX-990003",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "COURIER_DELIVERY",
+      "courierDecisionReason": "Courier Delivery matched by shipping method ID 'flat_rate' (Standard Courier Delivery)",
+      "courierCodAmount": 0,
+      "createdAt": "2026-11-30T09:23:15.339Z",
+      "updatedAt": "2026-11-30T09:23:30.891Z",
+      "waybillGenerated": true,
+      "waybillNumber": "MOCKWB103",
+      "waybillId": "MOCKWB103",
+      "transExpressTrackingNumber": "MOCKWB103",
+      "courierStatus": "BOOKED",
+      "waybillAttempts": 1,
+      "waybillLastAttemptAt": "2026-11-30T09:23:15.436Z",
+      "waybillBookingRef": "WT-TE-WC-990003",
+      "waybillLastRequestRef": "WT-TE-WC-990003 | http://127.0.0.1:18907/api/orders/upload/single-auto | src:env",
+      "transExpressResponse": {
+        "status": "success",
+        "message": "Record successfully added",
+        "order": {
+          "waybill_id": "MOCKWB103",
+          "tracking_number": "MOCKWB103"
+        }
+      },
+      "inventoryDeducted": true,
+      "smsConfirmationSent": true,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "notes": "Live WooCommerce Order #990003. Event: order.created. No signature header present (Lenient test mode accepted - order processed). [Trans Express Waybill: MOCKWB103]",
+      "smsRetryCount": 0,
+      "smsNotificationKey": "990003::MOCKWB103::TRANS_EXPRESS_TRACKING",
+      "smsCampaignId": "CMP-E2E-3",
+      "smsSentAt": "2026-11-30T09:23:15.976Z",
+      "_id": "6b0d408330011d93858b39cb"
+    },
+    {
+      "id": "ord-wc-990002",
+      "invoiceNumber": "WT-WC-990002",
+      "wcOrderId": "990002",
+      "wcStatus": "processing",
+      "refundedTotal": 0,
+      "channel": "woocommerce",
+      "channelName": "WooCommerce Store",
+      "paymentGateway": "mintpay",
+      "paymentGatewayName": "Mintpay (Pay in 3)",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "deliveryAddress": "123 Galle Road",
+      "city": "Colombo",
+      "items": [
+        {
+          "sku": "WT-KEY-KEYCHRON-K2",
+          "barcode": "4792038100593",
+          "name": "Wireless Mechanical Keyboard",
+          "quantity": 1,
+          "unitPrice": 9500,
+          "costPrice": 0,
+          "isRegistered": false
+        }
+      ],
+      "grossTotal": 10000,
+      "platformFeePercent": 0,
+      "platformFeeAmount": 0,
+      "gatewayFeePercent": 12,
+      "gatewayFeeAmount": 1200,
+      "courierFee": 500,
+      "costOfGoods": 24000,
+      "netProfit": -15700,
+      "profitStatus": "Calculated",
+      "hasUnregisteredItems": false,
+      "unregisteredItemsCount": 0,
+      "status": "Processing",
+      "isPaid": true,
+      "datePaid": "2026-11-30T09:23:13.947Z",
+      "paymentStatus": "Paid",
+      "transactionId": "MP-TX-990002",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "COURIER_DELIVERY",
+      "courierDecisionReason": "Courier Delivery matched by shipping method ID 'flat_rate' (Standard Courier Delivery)",
+      "courierCodAmount": 0,
+      "waybillGenerated": true,
+      "waybillNumber": "MOCKWB102",
+      "waybillId": "MOCKWB102",
+      "transExpressTrackingNumber": "MOCKWB102",
+      "courierStatus": "BOOKED",
+      "waybillBookingRef": "WT-TE-WC-990002",
+      "createdAt": "2026-11-30T09:23:13.524Z",
+      "updatedAt": "2026-11-30T09:23:30.431Z",
+      "notes": "Live WooCommerce Order #990002. Event: order.updated. No signature header present (Lenient test mode accepted - order processed). [Trans Express Waybill: MOCKWB102]",
+      "_id": "6b0d408130011d93858b39c6",
+      "waybillAttempts": 1,
+      "waybillLastAttemptAt": "2026-11-30T09:23:14.041Z",
+      "waybillLastRequestRef": "WT-TE-WC-990002 | http://127.0.0.1:18907/api/orders/upload/single-auto | src:env",
+      "transExpressResponse": {
+        "status": "success",
+        "message": "Record successfully added",
+        "order": {
+          "waybill_id": "MOCKWB102",
+          "tracking_number": "MOCKWB102"
+        }
+      },
+      "inventoryDeducted": true,
+      "smsConfirmationSent": true,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "smsRetryCount": 0,
+      "smsNotificationKey": "990002::MOCKWB102::TRANS_EXPRESS_TRACKING",
+      "smsCampaignId": "CMP-E2E-2",
+      "smsSentAt": "2026-11-30T09:23:14.554Z"
+    },
+    {
+      "id": "ord-wc-990001",
+      "invoiceNumber": "WT-WC-990001",
+      "wcOrderId": "990001",
+      "wcStatus": "processing",
+      "refundedTotal": 0,
+      "channel": "woocommerce",
+      "channelName": "WooCommerce Store",
+      "paymentGateway": "payhere",
+      "paymentGatewayName": "PayHere Online Gateway",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "deliveryAddress": "123 Galle Road",
+      "city": "Colombo",
+      "items": [
+        {
+          "sku": "WT-KEY-KEYCHRON-K2",
+          "barcode": "4792038100593",
+          "name": "Wireless Mechanical Keyboard",
+          "quantity": 1,
+          "unitPrice": 9500,
+          "costPrice": 0,
+          "isRegistered": false
+        }
+      ],
+      "grossTotal": 10000,
+      "platformFeePercent": 0,
+      "platformFeeAmount": 0,
+      "gatewayFeePercent": 3,
+      "gatewayFeeAmount": 300,
+      "courierFee": 500,
+      "costOfGoods": 24000,
+      "netProfit": -14800,
+      "profitStatus": "Calculated",
+      "hasUnregisteredItems": false,
+      "unregisteredItemsCount": 0,
+      "status": "Processing",
+      "isPaid": true,
+      "datePaid": "2026-11-30T09:23:12.545Z",
+      "paymentStatus": "Paid",
+      "transactionId": "TX-990001",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "COURIER_DELIVERY",
+      "courierDecisionReason": "Courier Delivery matched by shipping method ID 'flat_rate' (Standard Courier Delivery)",
+      "courierCodAmount": 0,
+      "createdAt": "2026-11-30T09:23:12.544Z",
+      "updatedAt": "2026-11-30T09:23:29.973Z",
+      "waybillGenerated": true,
+      "waybillNumber": "MOCKWB101",
+      "waybillId": "MOCKWB101",
+      "transExpressTrackingNumber": "MOCKWB101",
+      "courierStatus": "BOOKED",
+      "waybillAttempts": 1,
+      "waybillLastAttemptAt": "2026-11-30T09:23:12.662Z",
+      "waybillBookingRef": "WT-TE-WC-990001",
+      "waybillLastRequestRef": "WT-TE-WC-990001 | http://127.0.0.1:18907/api/orders/upload/single-auto | src:env",
+      "transExpressResponse": {
+        "status": "success",
+        "message": "Record successfully added",
+        "order": {
+          "waybill_id": "MOCKWB101",
+          "tracking_number": "MOCKWB101"
+        }
+      },
+      "inventoryDeducted": true,
+      "smsConfirmationSent": true,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "notes": "Live WooCommerce Order #990001. Event: order.created. No signature header present (Lenient test mode accepted - order processed). [Trans Express Waybill: MOCKWB101]",
+      "smsRetryCount": 0,
+      "smsNotificationKey": "990001::MOCKWB101::TRANS_EXPRESS_TRACKING",
+      "smsCampaignId": "CMP-E2E-1",
+      "smsSentAt": "2026-11-30T09:23:13.209Z",
+      "_id": "6b0d408030011d93858b39c2"
+    },
+    {
       "id": "ord-ubr-95CF3",
       "invoiceNumber": "UBER-95CF3",
       "channel": "ubereats",
@@ -1160,6 +2166,278 @@
   ],
   "waybills": [
     {
+      "id": "TESTREC777",
+      "orderId": "ord-wc-990015",
+      "wcOrderId": "990015",
+      "bookingRef": "WT-TE-WC-990015",
+      "trackingNumber": "TESTREC777",
+      "recipientName": "Legacy Recovery Test",
+      "recipientPhone": "0771234567",
+      "destination": "10 Recovery Lane, Colombo",
+      "district": "Colombo",
+      "cityId": 864,
+      "codAmount": 0,
+      "weightKg": 0.5,
+      "status": "Queued",
+      "bookingDate": "30/11/2026 09:23 AM",
+      "courierNotes": "Recovered Trans Express Waybill (TESTREC777). WooCommerce Order #990015. PayHere Online Gateway",
+      "labelPrinted": false,
+      "attemptCount": 1,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "labelSource": "internal_dispatch_document",
+      "itemsManifest": [
+        {
+          "sku": "E2E-LEGACY",
+          "name": "Legacy Router",
+          "quantity": 1,
+          "unitPrice": 7500
+        }
+      ],
+      "smsRetryCount": 0,
+      "smsNotificationKey": "990015::TESTREC777::TRANS_EXPRESS_TRACKING",
+      "smsCampaignId": "CMP-E2E-8",
+      "smsSentAt": "2026-11-30T09:23:27.866Z"
+    },
+    {
+      "id": "MOCKWB107",
+      "orderId": "ord-wc-990014",
+      "wcOrderId": "990014",
+      "bookingRef": "WT-TE-WC-990014",
+      "trackingNumber": "MOCKWB107",
+      "recipientName": "Nimal Perera",
+      "recipientPhone": "0771234567",
+      "destination": "123 Galle Road, Colombo",
+      "district": "Colombo",
+      "cityId": 864,
+      "codAmount": 0,
+      "weightKg": 0.5,
+      "status": "Queued",
+      "bookingDate": "30/11/2026 09:23 AM",
+      "courierNotes": "Live Trans Express Barcode Waybill (MOCKWB107). WooCommerce Order #990014. PayHere Online Gateway (Prepaid gateway (payhere) — COD amount set to Rs. 0)",
+      "labelPrinted": false,
+      "attemptCount": 1,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "labelSource": "internal_dispatch_document",
+      "itemsManifest": [
+        {
+          "sku": "WT-KEY-KEYCHRON-K2",
+          "name": "Wireless Mechanical Keyboard",
+          "quantity": 1,
+          "unitPrice": 9500
+        }
+      ],
+      "smsRetryCount": 0,
+      "smsNotificationKey": "990014::MOCKWB107::TRANS_EXPRESS_TRACKING",
+      "smsCampaignId": "CMP-E2E-7",
+      "smsSentAt": "2026-11-30T09:23:24.655Z"
+    },
+    {
+      "id": "MOCKWB106",
+      "orderId": "ord-wc-990013",
+      "wcOrderId": "990013",
+      "bookingRef": "WT-TE-WC-990013",
+      "trackingNumber": "MOCKWB106",
+      "recipientName": "Nimal Perera",
+      "recipientPhone": "0771234567",
+      "destination": "123 Galle Road, Colombo",
+      "district": "Colombo",
+      "cityId": 864,
+      "codAmount": 0,
+      "weightKg": 0.5,
+      "status": "Queued",
+      "bookingDate": "30/11/2026 09:23 AM",
+      "courierNotes": "Live Trans Express Barcode Waybill (MOCKWB106). WooCommerce Order #990013. PayHere Online Gateway (Prepaid gateway (payhere) — COD amount set to Rs. 0)",
+      "labelPrinted": false,
+      "attemptCount": 1,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "labelSource": "internal_dispatch_document",
+      "itemsManifest": [
+        {
+          "sku": "HW-MOUSE-1",
+          "name": "Pro Gaming Mouse",
+          "quantity": 1,
+          "unitPrice": 8500
+        }
+      ],
+      "smsRetryCount": 0,
+      "smsNotificationKey": "990013::MOCKWB106::TRANS_EXPRESS_TRACKING",
+      "smsCampaignId": "CMP-E2E-6",
+      "smsSentAt": "2026-11-30T09:23:22.457Z"
+    },
+    {
+      "id": "MOCKWB105",
+      "orderId": "ord-wc-990005",
+      "wcOrderId": "990005",
+      "bookingRef": "WT-TE-WC-990005",
+      "trackingNumber": "MOCKWB105",
+      "recipientName": "Nimal Perera",
+      "recipientPhone": "0771234567",
+      "destination": "123 Galle Road, Colombo",
+      "district": "Colombo",
+      "cityId": 864,
+      "codAmount": 15000,
+      "weightKg": 0.5,
+      "status": "Queued",
+      "bookingDate": "30/11/2026 09:23 AM",
+      "courierNotes": "Live Trans Express Barcode Waybill (MOCKWB105). WooCommerce Order #990005. Cash on Delivery (COD) (COD remaining balance: Rs. 20000 - Rs. 5000 advance = Rs. 15000)",
+      "labelPrinted": false,
+      "attemptCount": 1,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "labelSource": "internal_dispatch_document",
+      "itemsManifest": [
+        {
+          "sku": "WT-KEY-KEYCHRON-K2",
+          "name": "Wireless Mechanical Keyboard",
+          "quantity": 1,
+          "unitPrice": 9500
+        }
+      ],
+      "smsRetryCount": 0,
+      "smsNotificationKey": "990005::MOCKWB105::TRANS_EXPRESS_TRACKING",
+      "smsCampaignId": "CMP-E2E-5",
+      "smsSentAt": "2026-11-30T09:23:18.297Z"
+    },
+    {
+      "id": "MOCKWB104",
+      "orderId": "ord-wc-990004",
+      "wcOrderId": "990004",
+      "bookingRef": "WT-TE-WC-990004",
+      "trackingNumber": "MOCKWB104",
+      "recipientName": "Nimal Perera",
+      "recipientPhone": "0771234567",
+      "destination": "123 Galle Road, Colombo",
+      "district": "Colombo",
+      "cityId": 864,
+      "codAmount": 12500,
+      "weightKg": 0.5,
+      "status": "Queued",
+      "bookingDate": "30/11/2026 09:23 AM",
+      "courierNotes": "Live Trans Express Barcode Waybill (MOCKWB104). WooCommerce Order #990004. Cash on Delivery (COD) (COD full payable amount: Rs. 12500)",
+      "labelPrinted": false,
+      "attemptCount": 1,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "labelSource": "internal_dispatch_document",
+      "itemsManifest": [
+        {
+          "sku": "WT-KEY-KEYCHRON-K2",
+          "name": "Wireless Mechanical Keyboard",
+          "quantity": 1,
+          "unitPrice": 9500
+        }
+      ],
+      "smsRetryCount": 0,
+      "smsNotificationKey": "990004::MOCKWB104::TRANS_EXPRESS_TRACKING",
+      "smsCampaignId": "CMP-E2E-4",
+      "smsSentAt": "2026-11-30T09:23:17.400Z"
+    },
+    {
+      "id": "MOCKWB103",
+      "orderId": "ord-wc-990003",
+      "wcOrderId": "990003",
+      "bookingRef": "WT-TE-WC-990003",
+      "trackingNumber": "MOCKWB103",
+      "recipientName": "Nimal Perera",
+      "recipientPhone": "0771234567",
+      "destination": "123 Galle Road, Colombo",
+      "district": "Colombo",
+      "cityId": 864,
+      "codAmount": 0,
+      "weightKg": 0.5,
+      "status": "Queued",
+      "bookingDate": "30/11/2026 09:23 AM",
+      "courierNotes": "Live Trans Express Barcode Waybill (MOCKWB103). WooCommerce Order #990003. OnePay Sri Lanka (Prepaid gateway (onepay) — COD amount set to Rs. 0)",
+      "labelPrinted": false,
+      "attemptCount": 1,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "labelSource": "internal_dispatch_document",
+      "itemsManifest": [
+        {
+          "sku": "WT-KEY-KEYCHRON-K2",
+          "name": "Wireless Mechanical Keyboard",
+          "quantity": 1,
+          "unitPrice": 9500
+        }
+      ],
+      "smsRetryCount": 0,
+      "smsNotificationKey": "990003::MOCKWB103::TRANS_EXPRESS_TRACKING",
+      "smsCampaignId": "CMP-E2E-3",
+      "smsSentAt": "2026-11-30T09:23:15.976Z"
+    },
+    {
+      "id": "MOCKWB102",
+      "orderId": "ord-wc-990002",
+      "wcOrderId": "990002",
+      "bookingRef": "WT-TE-WC-990002",
+      "trackingNumber": "MOCKWB102",
+      "recipientName": "Nimal Perera",
+      "recipientPhone": "0771234567",
+      "destination": "123 Galle Road, Colombo",
+      "district": "Colombo",
+      "cityId": 864,
+      "codAmount": 0,
+      "weightKg": 0.5,
+      "status": "Queued",
+      "bookingDate": "30/11/2026 09:23 AM",
+      "courierNotes": "Live Trans Express Barcode Waybill (MOCKWB102). WooCommerce Order #990002. Mintpay (Pay in 3) (Prepaid gateway (mintpay) — COD amount set to Rs. 0)",
+      "labelPrinted": false,
+      "attemptCount": 1,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "labelSource": "internal_dispatch_document",
+      "itemsManifest": [
+        {
+          "sku": "WT-KEY-KEYCHRON-K2",
+          "name": "Wireless Mechanical Keyboard",
+          "quantity": 1,
+          "unitPrice": 9500
+        }
+      ],
+      "smsRetryCount": 0,
+      "smsNotificationKey": "990002::MOCKWB102::TRANS_EXPRESS_TRACKING",
+      "smsCampaignId": "CMP-E2E-2",
+      "smsSentAt": "2026-11-30T09:23:14.554Z"
+    },
+    {
+      "id": "MOCKWB101",
+      "orderId": "ord-wc-990001",
+      "wcOrderId": "990001",
+      "bookingRef": "WT-TE-WC-990001",
+      "trackingNumber": "MOCKWB101",
+      "recipientName": "Nimal Perera",
+      "recipientPhone": "0771234567",
+      "destination": "123 Galle Road, Colombo",
+      "district": "Colombo",
+      "cityId": 864,
+      "codAmount": 0,
+      "weightKg": 0.5,
+      "status": "Queued",
+      "bookingDate": "30/11/2026 09:23 AM",
+      "courierNotes": "Live Trans Express Barcode Waybill (MOCKWB101). WooCommerce Order #990001. PayHere Online Gateway (Prepaid gateway (payhere) — COD amount set to Rs. 0)",
+      "labelPrinted": false,
+      "attemptCount": 1,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "labelSource": "internal_dispatch_document",
+      "itemsManifest": [
+        {
+          "sku": "WT-KEY-KEYCHRON-K2",
+          "name": "Wireless Mechanical Keyboard",
+          "quantity": 1,
+          "unitPrice": 9500
+        }
+      ],
+      "smsRetryCount": 0,
+      "smsNotificationKey": "990001::MOCKWB101::TRANS_EXPRESS_TRACKING",
+      "smsCampaignId": "CMP-E2E-1",
+      "smsSentAt": "2026-11-30T09:23:13.209Z"
+    },
+    {
       "id": "BG714455",
       "orderId": "ord-wc-9810-4871",
       "trackingNumber": "BG714455",
@@ -1311,6 +2589,2471 @@
     }
   ],
   "webhookEvents": [
+    {
+      "id": "evt-dup-1796030615171-993",
+      "source": "manual_sync",
+      "event": "order.polled_from_api (deduplicated)",
+      "orderId": "ord-wc-990014",
+      "invoiceNumber": "WT-WC-990014",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 10000,
+      "status": "success",
+      "orderStatus": "Pending",
+      "resolvedOrderStatus": "Pending",
+      "shippingMethod": "custom_drone_express",
+      "shippingMethodTitle": "Drone Mystery Shipping",
+      "shippingInstanceId": "99",
+      "courierDecision": "MANUAL_REVIEW",
+      "waybillId": "MOCKWB107",
+      "waybillNumber": "MOCKWB107",
+      "courierStatus": "BOOKED",
+      "smsSent": true,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "smsCampaignId": "CMP-E2E-7",
+      "rawPayload": {
+        "id": 990014,
+        "number": "990014",
+        "status": "processing",
+        "total": "10000.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:23.233Z",
+        "date_paid": "2026-11-30T09:23:23.233Z",
+        "date_completed": null,
+        "payment_method": "payhere",
+        "payment_method_title": "PayHere Card Payment",
+        "transaction_id": "TX-990014",
+        "needs_payment": false,
+        "needs_shipping": true,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "custom_drone_express",
+            "instance_id": "99",
+            "method_title": "Drone Mystery Shipping"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "E2E-TEST-ITEM",
+            "name": "Wireless Mechanical Keyboard",
+            "quantity": 1,
+            "price": "9500.00",
+            "total": "9500.00",
+            "weight": "0.5"
+          }
+        ],
+        "meta_data": [],
+        "refunds": []
+      },
+      "receivedAt": "2026-11-30T09:23:34.803Z"
+    },
+    {
+      "id": "evt-dup-1796030614710-141",
+      "source": "manual_sync",
+      "event": "order.polled_from_api (deduplicated)",
+      "orderId": "ord-wc-990013",
+      "invoiceNumber": "WT-WC-990013",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 11000,
+      "status": "success",
+      "orderStatus": "Pending",
+      "resolvedOrderStatus": "Pending",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "COURIER_DELIVERY",
+      "waybillId": "MOCKWB106",
+      "waybillNumber": "MOCKWB106",
+      "courierStatus": "BOOKED",
+      "smsSent": true,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "smsCampaignId": "CMP-E2E-6",
+      "rawPayload": {
+        "id": 990013,
+        "number": "990013",
+        "status": "processing",
+        "total": "11000.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:21.809Z",
+        "date_paid": "2026-11-30T09:23:21.809Z",
+        "date_completed": null,
+        "payment_method": "payhere",
+        "payment_method_title": "PayHere Card Payment",
+        "transaction_id": "TX-990013",
+        "needs_payment": false,
+        "needs_shipping": true,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "instance_id": "1",
+            "method_title": "Standard Courier Delivery",
+            "total": "500.00"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "HW-MOUSE-1",
+            "name": "Pro Gaming Mouse",
+            "quantity": 1,
+            "price": "8500",
+            "weight": "0.5"
+          },
+          {
+            "id": 2,
+            "sku": "GC-2500",
+            "name": "Digital Gift Card 2500",
+            "quantity": 1,
+            "price": "2500",
+            "virtual": true
+          }
+        ],
+        "meta_data": [],
+        "refunds": []
+      },
+      "receivedAt": "2026-11-30T09:23:34.344Z"
+    },
+    {
+      "id": "evt-excl-1796030614138-948",
+      "source": "manual_sync",
+      "event": "order.polled_from_api",
+      "orderId": "ord-wc-990012",
+      "invoiceNumber": "WT-WC-990012",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 10000,
+      "status": "success",
+      "skipReason": "Gift Card / Digital Order Only – Courier Not Required",
+      "orderStatus": "Processing",
+      "resolvedOrderStatus": "Processing",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "NON_PHYSICAL_GIFT",
+      "courierStatus": "COURIER_NOT_REQUIRED",
+      "courierSkipReason": "Gift Card / Digital Order Only – Courier Not Required",
+      "smsSent": false,
+      "rawPayload": {
+        "id": 990012,
+        "number": "990012",
+        "status": "processing",
+        "total": "10000.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:21.325Z",
+        "date_paid": "2026-11-30T09:23:21.325Z",
+        "date_completed": null,
+        "payment_method": "payhere",
+        "payment_method_title": "PayHere Card Payment",
+        "transaction_id": "TX-990012",
+        "needs_payment": false,
+        "needs_shipping": false,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "instance_id": "1",
+            "method_title": "Standard Courier Delivery",
+            "total": "500.00"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "GC-5000",
+            "name": "WOWTEK eGift Card",
+            "quantity": 1,
+            "price": "5000",
+            "virtual": true
+          }
+        ],
+        "meta_data": [],
+        "refunds": []
+      },
+      "receivedAt": "2026-11-30T09:23:33.964Z"
+    },
+    {
+      "id": "evt-excl-1796030613763-492",
+      "source": "manual_sync",
+      "event": "order.polled_from_api",
+      "orderId": "ord-wc-990011",
+      "invoiceNumber": "WT-WC-990011",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 10000,
+      "status": "success",
+      "skipReason": "Store Pickup matched by shipping method ID 'local_pickup' (Store Pickup) – Courier Not Required",
+      "orderStatus": "Processing",
+      "resolvedOrderStatus": "Processing",
+      "shippingMethod": "local_pickup",
+      "shippingMethodTitle": "Store Pickup",
+      "shippingInstanceId": "2",
+      "courierDecision": "STORE_PICKUP",
+      "courierStatus": "COURIER_NOT_REQUIRED",
+      "courierSkipReason": "Store Pickup matched by shipping method ID 'local_pickup' (Store Pickup) – Courier Not Required",
+      "smsSent": false,
+      "rawPayload": {
+        "id": 990011,
+        "number": "990011",
+        "status": "processing",
+        "total": "10000.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:20.839Z",
+        "date_paid": "2026-11-30T09:23:20.839Z",
+        "date_completed": null,
+        "payment_method": "payhere",
+        "payment_method_title": "PayHere Card Payment",
+        "transaction_id": "TX-990011",
+        "needs_payment": false,
+        "needs_shipping": true,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "local_pickup",
+            "instance_id": "2",
+            "method_title": "Store Pickup"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "E2E-TEST-ITEM",
+            "name": "Wireless Mechanical Keyboard",
+            "quantity": 1,
+            "price": "9500.00",
+            "total": "9500.00",
+            "weight": "0.5"
+          }
+        ],
+        "meta_data": [],
+        "refunds": []
+      },
+      "receivedAt": "2026-11-30T09:23:33.590Z"
+    },
+    {
+      "id": "evt-sync-1796030613385-636",
+      "source": "manual_sync",
+      "event": "order.polled_from_api",
+      "orderId": "ord-wc-990010",
+      "invoiceNumber": "WT-WC-990010",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 10000,
+      "status": "success",
+      "skipReason": "Order refunded in WooCommerce (refunded). Courier booking disabled.",
+      "orderStatus": "Returned",
+      "resolvedOrderStatus": "Returned",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "UNPAID_SKIPPED",
+      "courierStatus": "COURIER_NOT_REQUIRED",
+      "courierSkipReason": "Order refunded in WooCommerce (refunded). Courier booking disabled.",
+      "smsSent": false,
+      "rawPayload": {
+        "id": 990010,
+        "number": "990010",
+        "status": "refunded",
+        "total": "10000.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:19.376Z",
+        "date_paid": "2026-11-30T09:23:19.376Z",
+        "date_completed": null,
+        "payment_method": "payhere",
+        "payment_method_title": "PayHere Card Payment",
+        "transaction_id": "TX-990010",
+        "needs_payment": false,
+        "needs_shipping": true,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "instance_id": "1",
+            "method_title": "Standard Courier Delivery",
+            "total": "500.00"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "E2E-TEST-ITEM",
+            "name": "Wireless Mechanical Keyboard",
+            "quantity": 1,
+            "price": "9500.00",
+            "total": "9500.00",
+            "weight": "0.5"
+          }
+        ],
+        "meta_data": [],
+        "refunds": [
+          {
+            "id": 1,
+            "total": "-10000.00"
+          }
+        ]
+      },
+      "receivedAt": "2026-11-30T09:23:33.211Z"
+    },
+    {
+      "id": "evt-sync-1796030613011-666",
+      "source": "manual_sync",
+      "event": "order.polled_from_api",
+      "orderId": "ord-wc-990009",
+      "invoiceNumber": "WT-WC-990009",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 10000,
+      "status": "success",
+      "skipReason": "WooCommerce payment failed. Courier booking disabled.",
+      "orderStatus": "Cancelled",
+      "resolvedOrderStatus": "Cancelled",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "UNPAID_SKIPPED",
+      "courierStatus": "COURIER_NOT_REQUIRED",
+      "courierSkipReason": "WooCommerce payment failed. Courier booking disabled.",
+      "smsSent": false,
+      "rawPayload": {
+        "id": 990009,
+        "number": "990009",
+        "status": "failed",
+        "total": "10000.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:19.376Z",
+        "date_paid": "2026-11-30T09:23:19.376Z",
+        "date_completed": null,
+        "payment_method": "payhere",
+        "payment_method_title": "PayHere Card Payment",
+        "transaction_id": "TX-990009",
+        "needs_payment": false,
+        "needs_shipping": true,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "instance_id": "1",
+            "method_title": "Standard Courier Delivery",
+            "total": "500.00"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "E2E-TEST-ITEM",
+            "name": "Wireless Mechanical Keyboard",
+            "quantity": 1,
+            "price": "9500.00",
+            "total": "9500.00",
+            "weight": "0.5"
+          }
+        ],
+        "meta_data": [],
+        "refunds": []
+      },
+      "receivedAt": "2026-11-30T09:23:32.838Z"
+    },
+    {
+      "id": "evt-sync-1796030612642-545",
+      "source": "manual_sync",
+      "event": "order.polled_from_api",
+      "orderId": "ord-wc-990008",
+      "invoiceNumber": "WT-WC-990008",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 10000,
+      "status": "success",
+      "skipReason": "Order cancelled in WooCommerce. Courier booking disabled.",
+      "orderStatus": "Cancelled",
+      "resolvedOrderStatus": "Cancelled",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "UNPAID_SKIPPED",
+      "courierStatus": "COURIER_NOT_REQUIRED",
+      "courierSkipReason": "Order cancelled in WooCommerce. Courier booking disabled.",
+      "smsSent": false,
+      "rawPayload": {
+        "id": 990008,
+        "number": "990008",
+        "status": "cancelled",
+        "total": "10000.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:19.376Z",
+        "date_paid": "2026-11-30T09:23:19.376Z",
+        "date_completed": null,
+        "payment_method": "payhere",
+        "payment_method_title": "PayHere Card Payment",
+        "transaction_id": "TX-990008",
+        "needs_payment": false,
+        "needs_shipping": true,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "instance_id": "1",
+            "method_title": "Standard Courier Delivery",
+            "total": "500.00"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "E2E-TEST-ITEM",
+            "name": "Wireless Mechanical Keyboard",
+            "quantity": 1,
+            "price": "9500.00",
+            "total": "9500.00",
+            "weight": "0.5"
+          }
+        ],
+        "meta_data": [],
+        "refunds": []
+      },
+      "receivedAt": "2026-11-30T09:23:32.469Z"
+    },
+    {
+      "id": "evt-skip-1796030612371-486",
+      "source": "manual_sync",
+      "event": "order.polled_from_api",
+      "orderId": "ord-wc-990007",
+      "invoiceNumber": "WT-WC-990007",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 10000,
+      "status": "skipped",
+      "skipReason": "Order status is on-hold (awaiting payment verification in WooCommerce).",
+      "orderStatus": "Pending",
+      "resolvedOrderStatus": "Pending",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "UNPAID_SKIPPED",
+      "courierStatus": "PENDING_PAYMENT",
+      "courierSkipReason": "Order status is on-hold (awaiting payment verification in WooCommerce).",
+      "smsSent": false,
+      "rawPayload": {
+        "id": 990007,
+        "number": "990007",
+        "status": "on-hold",
+        "total": "10000.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:18.612Z",
+        "date_paid": null,
+        "date_completed": null,
+        "payment_method": "payhere",
+        "payment_method_title": "PayHere Card Payment",
+        "transaction_id": "",
+        "needs_payment": true,
+        "needs_shipping": true,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "instance_id": "1",
+            "method_title": "Standard Courier Delivery",
+            "total": "500.00"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "E2E-TEST-ITEM",
+            "name": "Wireless Mechanical Keyboard",
+            "quantity": 1,
+            "price": "9500.00",
+            "total": "9500.00",
+            "weight": "0.5"
+          }
+        ],
+        "meta_data": [],
+        "refunds": []
+      },
+      "receivedAt": "2026-11-30T09:23:32.198Z",
+      "errorMessage": "Order status is on-hold (awaiting payment verification in WooCommerce)."
+    },
+    {
+      "id": "evt-skip-1796030612099-756",
+      "source": "manual_sync",
+      "event": "order.polled_from_api",
+      "orderId": "ord-wc-990006",
+      "invoiceNumber": "WT-WC-990006",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 10000,
+      "status": "skipped",
+      "skipReason": "Order status is pending payment in WooCommerce.",
+      "orderStatus": "Pending",
+      "resolvedOrderStatus": "Pending",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "UNPAID_SKIPPED",
+      "courierStatus": "PENDING_PAYMENT",
+      "courierSkipReason": "Order status is pending payment in WooCommerce.",
+      "smsSent": false,
+      "rawPayload": {
+        "id": 990006,
+        "number": "990006",
+        "status": "pending",
+        "total": "10000.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:18.612Z",
+        "date_paid": null,
+        "date_completed": null,
+        "payment_method": "payhere",
+        "payment_method_title": "PayHere Card Payment",
+        "transaction_id": "",
+        "needs_payment": true,
+        "needs_shipping": true,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "instance_id": "1",
+            "method_title": "Standard Courier Delivery",
+            "total": "500.00"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "E2E-TEST-ITEM",
+            "name": "Wireless Mechanical Keyboard",
+            "quantity": 1,
+            "price": "9500.00",
+            "total": "9500.00",
+            "weight": "0.5"
+          }
+        ],
+        "meta_data": [],
+        "refunds": []
+      },
+      "receivedAt": "2026-11-30T09:23:31.915Z",
+      "errorMessage": "Order status is pending payment in WooCommerce."
+    },
+    {
+      "id": "evt-dup-1796030611820-967",
+      "source": "manual_sync",
+      "event": "order.polled_from_api (deduplicated)",
+      "orderId": "ord-wc-990005",
+      "invoiceNumber": "WT-WC-990005",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 20000,
+      "status": "success",
+      "orderStatus": "Pending",
+      "resolvedOrderStatus": "Pending",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "COURIER_DELIVERY",
+      "waybillId": "MOCKWB105",
+      "waybillNumber": "MOCKWB105",
+      "courierStatus": "BOOKED",
+      "smsSent": true,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "smsCampaignId": "CMP-E2E-5",
+      "rawPayload": {
+        "id": 990005,
+        "number": "990005",
+        "status": "processing",
+        "total": "20000.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:17.696Z",
+        "date_paid": "2026-11-30T09:23:17.696Z",
+        "date_completed": null,
+        "payment_method": "cod",
+        "payment_method_title": "COD with Advance",
+        "transaction_id": "TX-990005",
+        "needs_payment": false,
+        "needs_shipping": true,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "instance_id": "1",
+            "method_title": "Standard Courier Delivery",
+            "total": "500.00"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "E2E-TEST-ITEM",
+            "name": "Wireless Mechanical Keyboard",
+            "quantity": 1,
+            "price": "9500.00",
+            "total": "9500.00",
+            "weight": "0.5"
+          }
+        ],
+        "meta_data": [
+          {
+            "key": "advance_paid",
+            "value": "5000"
+          },
+          {
+            "key": "balance_due",
+            "value": "15000"
+          }
+        ],
+        "refunds": []
+      },
+      "receivedAt": "2026-11-30T09:23:31.451Z"
+    },
+    {
+      "id": "evt-dup-1796030611358-867",
+      "source": "manual_sync",
+      "event": "order.polled_from_api (deduplicated)",
+      "orderId": "ord-wc-990004",
+      "invoiceNumber": "WT-WC-990004",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 12500,
+      "status": "success",
+      "orderStatus": "Pending",
+      "resolvedOrderStatus": "Pending",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "COURIER_DELIVERY",
+      "waybillId": "MOCKWB104",
+      "waybillNumber": "MOCKWB104",
+      "courierStatus": "BOOKED",
+      "smsSent": true,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "smsCampaignId": "CMP-E2E-4",
+      "rawPayload": {
+        "id": 990004,
+        "number": "990004",
+        "status": "processing",
+        "total": "12500.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:16.299Z",
+        "date_paid": null,
+        "date_completed": null,
+        "payment_method": "cod",
+        "payment_method_title": "Cash on delivery",
+        "transaction_id": "TX-990004",
+        "needs_payment": false,
+        "needs_shipping": true,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "instance_id": "1",
+            "method_title": "Standard Courier Delivery",
+            "total": "500.00"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "E2E-TEST-ITEM",
+            "name": "Wireless Mechanical Keyboard",
+            "quantity": 1,
+            "price": "9500.00",
+            "total": "9500.00",
+            "weight": "0.5"
+          }
+        ],
+        "meta_data": [],
+        "refunds": []
+      },
+      "receivedAt": "2026-11-30T09:23:30.993Z"
+    },
+    {
+      "id": "evt-dup-1796030610896-402",
+      "source": "manual_sync",
+      "event": "order.polled_from_api (deduplicated)",
+      "orderId": "ord-wc-990003",
+      "invoiceNumber": "WT-WC-990003",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 10000,
+      "status": "success",
+      "orderStatus": "Pending",
+      "resolvedOrderStatus": "Pending",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "COURIER_DELIVERY",
+      "waybillId": "MOCKWB103",
+      "waybillNumber": "MOCKWB103",
+      "courierStatus": "BOOKED",
+      "smsSent": true,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "smsCampaignId": "CMP-E2E-3",
+      "rawPayload": {
+        "id": 990003,
+        "number": "990003",
+        "status": "completed",
+        "total": "10000.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:15.339Z",
+        "date_paid": "2026-11-30T09:23:15.339Z",
+        "date_completed": "2026-11-30T09:23:15.339Z",
+        "payment_method": "onepay",
+        "payment_method_title": "OnePay",
+        "transaction_id": "TX-990003",
+        "needs_payment": false,
+        "needs_shipping": true,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "instance_id": "1",
+            "method_title": "Standard Courier Delivery",
+            "total": "500.00"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "E2E-TEST-ITEM",
+            "name": "Wireless Mechanical Keyboard",
+            "quantity": 1,
+            "price": "9500.00",
+            "total": "9500.00",
+            "weight": "0.5"
+          }
+        ],
+        "meta_data": [],
+        "refunds": []
+      },
+      "receivedAt": "2026-11-30T09:23:30.530Z"
+    },
+    {
+      "id": "evt-dup-1796030610436-587",
+      "source": "manual_sync",
+      "event": "order.polled_from_api (deduplicated)",
+      "orderId": "ord-wc-990002",
+      "invoiceNumber": "WT-WC-990002",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 10000,
+      "status": "success",
+      "orderStatus": "Pending",
+      "resolvedOrderStatus": "Pending",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "COURIER_DELIVERY",
+      "waybillId": "MOCKWB102",
+      "waybillNumber": "MOCKWB102",
+      "courierStatus": "BOOKED",
+      "smsSent": true,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "smsCampaignId": "CMP-E2E-2",
+      "rawPayload": {
+        "id": 990002,
+        "number": "990002",
+        "status": "processing",
+        "total": "10000.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:13.524Z",
+        "date_paid": "2026-11-30T09:23:13.947Z",
+        "date_completed": null,
+        "payment_method": "mintpay",
+        "payment_method_title": "Mintpay",
+        "transaction_id": "MP-TX-990002",
+        "needs_payment": false,
+        "needs_shipping": true,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "instance_id": "1",
+            "method_title": "Standard Courier Delivery",
+            "total": "500.00"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "E2E-TEST-ITEM",
+            "name": "Wireless Mechanical Keyboard",
+            "quantity": 1,
+            "price": "9500.00",
+            "total": "9500.00",
+            "weight": "0.5"
+          }
+        ],
+        "meta_data": [],
+        "refunds": []
+      },
+      "receivedAt": "2026-11-30T09:23:30.072Z"
+    },
+    {
+      "id": "evt-dup-1796030609978-331",
+      "source": "manual_sync",
+      "event": "order.polled_from_api (deduplicated)",
+      "orderId": "ord-wc-990001",
+      "invoiceNumber": "WT-WC-990001",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 10000,
+      "status": "success",
+      "orderStatus": "Pending",
+      "resolvedOrderStatus": "Pending",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "COURIER_DELIVERY",
+      "waybillId": "MOCKWB101",
+      "waybillNumber": "MOCKWB101",
+      "courierStatus": "BOOKED",
+      "smsSent": true,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "smsCampaignId": "CMP-E2E-1",
+      "rawPayload": {
+        "id": 990001,
+        "number": "990001",
+        "status": "processing",
+        "total": "10000.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:12.544Z",
+        "date_paid": "2026-11-30T09:23:12.545Z",
+        "date_completed": null,
+        "payment_method": "payhere",
+        "payment_method_title": "PayHere Card Payment",
+        "transaction_id": "TX-990001",
+        "needs_payment": false,
+        "needs_shipping": true,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "instance_id": "1",
+            "method_title": "Standard Courier Delivery",
+            "total": "500.00"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "E2E-TEST-ITEM",
+            "name": "Wireless Mechanical Keyboard",
+            "quantity": 1,
+            "price": "9500.00",
+            "total": "9500.00",
+            "weight": "0.5"
+          }
+        ],
+        "meta_data": [],
+        "refunds": []
+      },
+      "receivedAt": "2026-11-30T09:23:29.607Z"
+    },
+    {
+      "id": "evt-rec-1796030608169-444",
+      "source": "manual_sync",
+      "event": "order.reconciled (waybill_recovered)",
+      "orderId": "ord-wc-990015",
+      "invoiceNumber": "WT-WC-990015",
+      "customerName": "Legacy Recovery Test",
+      "customerPhone": "+94771234567",
+      "amount": 7500,
+      "status": "success",
+      "orderStatus": "Pending",
+      "resolvedOrderStatus": "Pending",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Courier Delivery",
+      "shippingInstanceId": "",
+      "courierDecision": "COURIER_DELIVERY",
+      "waybillId": "TESTREC777",
+      "waybillNumber": "TESTREC777",
+      "courierStatus": "BOOKED",
+      "smsSent": true,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "smsCampaignId": "CMP-E2E-8",
+      "rawPayload": {
+        "id": 990015,
+        "number": "990015",
+        "status": "processing",
+        "total": "7500",
+        "date_created": "2026-11-30T09:23:25.575Z",
+        "date_paid": null,
+        "payment_method": "payhere",
+        "payment_method_title": "payhere",
+        "shipping_total": "0",
+        "billing": {
+          "first_name": "Legacy",
+          "last_name": "Recovery Test",
+          "phone": "0771234567",
+          "address_1": "10 Recovery Lane",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Legacy",
+          "last_name": "Recovery Test",
+          "phone": "0771234567",
+          "address_1": "10 Recovery Lane",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "method_title": "Courier Delivery",
+            "instance_id": "",
+            "total": "0"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "E2E-LEGACY",
+            "name": "Legacy Router",
+            "quantity": 1,
+            "price": "7500",
+            "total": "7500",
+            "isDigitalGift": false
+          }
+        ]
+      },
+      "receivedAt": "2026-11-30T09:23:27.398Z"
+    },
+    {
+      "id": "evt-dup-1796030605463-175",
+      "source": "woocommerce",
+      "event": "order.created (deduplicated)",
+      "orderId": "ord-wc-990001",
+      "invoiceNumber": "WT-WC-990001",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 10000,
+      "status": "success",
+      "orderStatus": "Pending",
+      "resolvedOrderStatus": "Pending",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "COURIER_DELIVERY",
+      "waybillId": "MOCKWB101",
+      "waybillNumber": "MOCKWB101",
+      "courierStatus": "BOOKED",
+      "smsSent": true,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "smsCampaignId": "CMP-E2E-1",
+      "rawPayload": {
+        "id": 990001,
+        "number": "990001",
+        "status": "processing",
+        "total": "10000.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:12.544Z",
+        "date_paid": "2026-11-30T09:23:12.545Z",
+        "date_completed": null,
+        "payment_method": "payhere",
+        "payment_method_title": "PayHere Card Payment",
+        "transaction_id": "TX-990001",
+        "needs_payment": false,
+        "needs_shipping": true,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "instance_id": "1",
+            "method_title": "Standard Courier Delivery",
+            "total": "500.00"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "E2E-TEST-ITEM",
+            "name": "Wireless Mechanical Keyboard",
+            "quantity": 1,
+            "price": "9500.00",
+            "total": "9500.00",
+            "weight": "0.5"
+          }
+        ],
+        "meta_data": [],
+        "refunds": []
+      },
+      "receivedAt": "2026-11-30T09:23:25.098Z"
+    },
+    {
+      "id": "evt-1796030604889-132",
+      "source": "manual_sync",
+      "event": "waybill.manual_retry",
+      "orderId": "ord-wc-990014",
+      "invoiceNumber": "WT-WC-990014",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 10000,
+      "status": "success",
+      "orderStatus": "Pending",
+      "resolvedOrderStatus": "Pending",
+      "shippingMethod": "custom_drone_express",
+      "shippingMethodTitle": "Drone Mystery Shipping",
+      "shippingInstanceId": "99",
+      "courierDecision": "COURIER_DELIVERY",
+      "waybillId": "MOCKWB107",
+      "waybillNumber": "MOCKWB107",
+      "courierStatus": "BOOKED",
+      "transExpressResponse": {
+        "status": "success",
+        "message": "Record successfully added",
+        "order": {
+          "waybill_id": "MOCKWB107",
+          "tracking_number": "MOCKWB107"
+        }
+      },
+      "smsSent": true,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "smsCampaignId": "CMP-E2E-7",
+      "smsMessageId": "CMP-E2E-7",
+      "smsGateway": "SMSlenz",
+      "rawPayload": {
+        "id": 990014,
+        "number": "990014",
+        "status": "processing",
+        "total": "10000.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:23.233Z",
+        "date_paid": "2026-11-30T09:23:23.233Z",
+        "date_completed": null,
+        "payment_method": "payhere",
+        "payment_method_title": "PayHere Card Payment",
+        "transaction_id": "TX-990014",
+        "needs_payment": false,
+        "needs_shipping": true,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "custom_drone_express",
+            "instance_id": "99",
+            "method_title": "Drone Mystery Shipping"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "E2E-TEST-ITEM",
+            "name": "Wireless Mechanical Keyboard",
+            "quantity": 1,
+            "price": "9500.00",
+            "total": "9500.00",
+            "weight": "0.5"
+          }
+        ],
+        "meta_data": [],
+        "refunds": []
+      },
+      "receivedAt": "2026-11-30T09:23:24.094Z"
+    },
+    {
+      "id": "evt-rev-1796030603531-889",
+      "source": "woocommerce",
+      "event": "order.created",
+      "orderId": "ord-wc-990014",
+      "invoiceNumber": "WT-WC-990014",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 10000,
+      "status": "success",
+      "orderStatus": "Pending",
+      "resolvedOrderStatus": "Pending",
+      "shippingMethod": "custom_drone_express",
+      "shippingMethodTitle": "Drone Mystery Shipping",
+      "shippingInstanceId": "99",
+      "courierDecision": "COURIER_DELIVERY",
+      "courierStatus": "BOOKED",
+      "smsSent": true,
+      "rawPayload": {
+        "id": 990014,
+        "number": "990014",
+        "status": "processing",
+        "total": "10000.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:23.233Z",
+        "date_paid": "2026-11-30T09:23:23.233Z",
+        "date_completed": null,
+        "payment_method": "payhere",
+        "payment_method_title": "PayHere Card Payment",
+        "transaction_id": "TX-990014",
+        "needs_payment": false,
+        "needs_shipping": true,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "custom_drone_express",
+            "instance_id": "99",
+            "method_title": "Drone Mystery Shipping"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "E2E-TEST-ITEM",
+            "name": "Wireless Mechanical Keyboard",
+            "quantity": 1,
+            "price": "9500.00",
+            "total": "9500.00",
+            "weight": "0.5"
+          }
+        ],
+        "meta_data": [],
+        "refunds": []
+      },
+      "receivedAt": "2026-11-30T09:23:23.355Z",
+      "reconciledAt": "2026-11-30T09:23:24.810Z",
+      "waybillId": "MOCKWB107",
+      "waybillNumber": "MOCKWB107",
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "smsCampaignId": "CMP-E2E-7",
+      "smsMessageId": "CMP-E2E-7"
+    },
+    {
+      "id": "evt-1796030602741-324",
+      "source": "woocommerce",
+      "event": "order.created",
+      "orderId": "ord-wc-990013",
+      "invoiceNumber": "WT-WC-990013",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 11000,
+      "status": "success",
+      "orderStatus": "Pending",
+      "resolvedOrderStatus": "Pending",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "COURIER_DELIVERY",
+      "waybillId": "MOCKWB106",
+      "waybillNumber": "MOCKWB106",
+      "courierStatus": "BOOKED",
+      "transExpressResponse": {
+        "status": "success",
+        "message": "Record successfully added",
+        "order": {
+          "waybill_id": "MOCKWB106",
+          "tracking_number": "MOCKWB106"
+        }
+      },
+      "smsSent": true,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "smsCampaignId": "CMP-E2E-6",
+      "smsMessageId": "CMP-E2E-6",
+      "smsGateway": "SMSlenz",
+      "rawPayload": {
+        "id": 990013,
+        "number": "990013",
+        "status": "processing",
+        "total": "11000.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:21.809Z",
+        "date_paid": "2026-11-30T09:23:21.809Z",
+        "date_completed": null,
+        "payment_method": "payhere",
+        "payment_method_title": "PayHere Card Payment",
+        "transaction_id": "TX-990013",
+        "needs_payment": false,
+        "needs_shipping": true,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "instance_id": "1",
+            "method_title": "Standard Courier Delivery",
+            "total": "500.00"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "HW-MOUSE-1",
+            "name": "Pro Gaming Mouse",
+            "quantity": 1,
+            "price": "8500",
+            "weight": "0.5"
+          },
+          {
+            "id": 2,
+            "sku": "GC-2500",
+            "name": "Digital Gift Card 2500",
+            "quantity": 1,
+            "price": "2500",
+            "virtual": true
+          }
+        ],
+        "meta_data": [],
+        "refunds": []
+      },
+      "receivedAt": "2026-11-30T09:23:21.910Z"
+    },
+    {
+      "id": "evt-excl-1796030601608-114",
+      "source": "woocommerce",
+      "event": "order.created",
+      "orderId": "ord-wc-990012",
+      "invoiceNumber": "WT-WC-990012",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 10000,
+      "status": "success",
+      "skipReason": "Gift Card / Digital Order Only – Courier Not Required",
+      "orderStatus": "Processing",
+      "resolvedOrderStatus": "Processing",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "NON_PHYSICAL_GIFT",
+      "courierStatus": "COURIER_NOT_REQUIRED",
+      "courierSkipReason": "Gift Card / Digital Order Only – Courier Not Required",
+      "smsSent": false,
+      "rawPayload": {
+        "id": 990012,
+        "number": "990012",
+        "status": "processing",
+        "total": "10000.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:21.325Z",
+        "date_paid": "2026-11-30T09:23:21.325Z",
+        "date_completed": null,
+        "payment_method": "payhere",
+        "payment_method_title": "PayHere Card Payment",
+        "transaction_id": "TX-990012",
+        "needs_payment": false,
+        "needs_shipping": false,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "instance_id": "1",
+            "method_title": "Standard Courier Delivery",
+            "total": "500.00"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "GC-5000",
+            "name": "WOWTEK eGift Card",
+            "quantity": 1,
+            "price": "5000",
+            "virtual": true
+          }
+        ],
+        "meta_data": [],
+        "refunds": []
+      },
+      "receivedAt": "2026-11-30T09:23:21.435Z"
+    },
+    {
+      "id": "evt-excl-1796030601122-535",
+      "source": "woocommerce",
+      "event": "order.created",
+      "orderId": "ord-wc-990011",
+      "invoiceNumber": "WT-WC-990011",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 10000,
+      "status": "success",
+      "skipReason": "Store Pickup matched by shipping method ID 'local_pickup' (Store Pickup) – Courier Not Required",
+      "orderStatus": "Processing",
+      "resolvedOrderStatus": "Processing",
+      "shippingMethod": "local_pickup",
+      "shippingMethodTitle": "Store Pickup",
+      "shippingInstanceId": "2",
+      "courierDecision": "STORE_PICKUP",
+      "courierStatus": "COURIER_NOT_REQUIRED",
+      "courierSkipReason": "Store Pickup matched by shipping method ID 'local_pickup' (Store Pickup) – Courier Not Required",
+      "smsSent": false,
+      "rawPayload": {
+        "id": 990011,
+        "number": "990011",
+        "status": "processing",
+        "total": "10000.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:20.839Z",
+        "date_paid": "2026-11-30T09:23:20.839Z",
+        "date_completed": null,
+        "payment_method": "payhere",
+        "payment_method_title": "PayHere Card Payment",
+        "transaction_id": "TX-990011",
+        "needs_payment": false,
+        "needs_shipping": true,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "local_pickup",
+            "instance_id": "2",
+            "method_title": "Store Pickup"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "E2E-TEST-ITEM",
+            "name": "Wireless Mechanical Keyboard",
+            "quantity": 1,
+            "price": "9500.00",
+            "total": "9500.00",
+            "weight": "0.5"
+          }
+        ],
+        "meta_data": [],
+        "refunds": []
+      },
+      "receivedAt": "2026-11-30T09:23:20.947Z"
+    },
+    {
+      "id": "evt-sync-1796030600639-694",
+      "source": "woocommerce",
+      "event": "order.created",
+      "orderId": "ord-wc-990010",
+      "invoiceNumber": "WT-WC-990010",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 10000,
+      "status": "success",
+      "skipReason": "Order refunded in WooCommerce (refunded). Courier booking disabled.",
+      "orderStatus": "Returned",
+      "resolvedOrderStatus": "Returned",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "UNPAID_SKIPPED",
+      "courierStatus": "COURIER_NOT_REQUIRED",
+      "courierSkipReason": "Order refunded in WooCommerce (refunded). Courier booking disabled.",
+      "smsSent": false,
+      "rawPayload": {
+        "id": 990010,
+        "number": "990010",
+        "status": "refunded",
+        "total": "10000.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:19.376Z",
+        "date_paid": "2026-11-30T09:23:19.376Z",
+        "date_completed": null,
+        "payment_method": "payhere",
+        "payment_method_title": "PayHere Card Payment",
+        "transaction_id": "TX-990010",
+        "needs_payment": false,
+        "needs_shipping": true,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "instance_id": "1",
+            "method_title": "Standard Courier Delivery",
+            "total": "500.00"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "E2E-TEST-ITEM",
+            "name": "Wireless Mechanical Keyboard",
+            "quantity": 1,
+            "price": "9500.00",
+            "total": "9500.00",
+            "weight": "0.5"
+          }
+        ],
+        "meta_data": [],
+        "refunds": [
+          {
+            "id": 1,
+            "total": "-10000.00"
+          }
+        ]
+      },
+      "receivedAt": "2026-11-30T09:23:20.463Z"
+    },
+    {
+      "id": "evt-sync-1796030600135-178",
+      "source": "woocommerce",
+      "event": "order.created",
+      "orderId": "ord-wc-990009",
+      "invoiceNumber": "WT-WC-990009",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 10000,
+      "status": "success",
+      "skipReason": "WooCommerce payment failed. Courier booking disabled.",
+      "orderStatus": "Cancelled",
+      "resolvedOrderStatus": "Cancelled",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "UNPAID_SKIPPED",
+      "courierStatus": "COURIER_NOT_REQUIRED",
+      "courierSkipReason": "WooCommerce payment failed. Courier booking disabled.",
+      "smsSent": false,
+      "rawPayload": {
+        "id": 990009,
+        "number": "990009",
+        "status": "failed",
+        "total": "10000.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:19.376Z",
+        "date_paid": "2026-11-30T09:23:19.376Z",
+        "date_completed": null,
+        "payment_method": "payhere",
+        "payment_method_title": "PayHere Card Payment",
+        "transaction_id": "TX-990009",
+        "needs_payment": false,
+        "needs_shipping": true,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "instance_id": "1",
+            "method_title": "Standard Courier Delivery",
+            "total": "500.00"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "E2E-TEST-ITEM",
+            "name": "Wireless Mechanical Keyboard",
+            "quantity": 1,
+            "price": "9500.00",
+            "total": "9500.00",
+            "weight": "0.5"
+          }
+        ],
+        "meta_data": [],
+        "refunds": []
+      },
+      "receivedAt": "2026-11-30T09:23:19.961Z"
+    },
+    {
+      "id": "evt-sync-1796030599646-427",
+      "source": "woocommerce",
+      "event": "order.created",
+      "orderId": "ord-wc-990008",
+      "invoiceNumber": "WT-WC-990008",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 10000,
+      "status": "success",
+      "skipReason": "Order cancelled in WooCommerce. Courier booking disabled.",
+      "orderStatus": "Cancelled",
+      "resolvedOrderStatus": "Cancelled",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "UNPAID_SKIPPED",
+      "courierStatus": "COURIER_NOT_REQUIRED",
+      "courierSkipReason": "Order cancelled in WooCommerce. Courier booking disabled.",
+      "smsSent": false,
+      "rawPayload": {
+        "id": 990008,
+        "number": "990008",
+        "status": "cancelled",
+        "total": "10000.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:19.376Z",
+        "date_paid": "2026-11-30T09:23:19.376Z",
+        "date_completed": null,
+        "payment_method": "payhere",
+        "payment_method_title": "PayHere Card Payment",
+        "transaction_id": "TX-990008",
+        "needs_payment": false,
+        "needs_shipping": true,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "instance_id": "1",
+            "method_title": "Standard Courier Delivery",
+            "total": "500.00"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "E2E-TEST-ITEM",
+            "name": "Wireless Mechanical Keyboard",
+            "quantity": 1,
+            "price": "9500.00",
+            "total": "9500.00",
+            "weight": "0.5"
+          }
+        ],
+        "meta_data": [],
+        "refunds": []
+      },
+      "receivedAt": "2026-11-30T09:23:19.473Z"
+    },
+    {
+      "id": "evt-skip-1796030599273-753",
+      "source": "woocommerce",
+      "event": "order.created",
+      "orderId": "ord-wc-990007",
+      "invoiceNumber": "WT-WC-990007",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 10000,
+      "status": "skipped",
+      "skipReason": "Order status is on-hold (awaiting payment verification in WooCommerce).",
+      "orderStatus": "Pending",
+      "resolvedOrderStatus": "Pending",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "UNPAID_SKIPPED",
+      "courierStatus": "PENDING_PAYMENT",
+      "courierSkipReason": "Order status is on-hold (awaiting payment verification in WooCommerce).",
+      "smsSent": false,
+      "rawPayload": {
+        "id": 990007,
+        "number": "990007",
+        "status": "on-hold",
+        "total": "10000.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:18.612Z",
+        "date_paid": null,
+        "date_completed": null,
+        "payment_method": "payhere",
+        "payment_method_title": "PayHere Card Payment",
+        "transaction_id": "",
+        "needs_payment": true,
+        "needs_shipping": true,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "instance_id": "1",
+            "method_title": "Standard Courier Delivery",
+            "total": "500.00"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "E2E-TEST-ITEM",
+            "name": "Wireless Mechanical Keyboard",
+            "quantity": 1,
+            "price": "9500.00",
+            "total": "9500.00",
+            "weight": "0.5"
+          }
+        ],
+        "meta_data": [],
+        "refunds": []
+      },
+      "receivedAt": "2026-11-30T09:23:19.095Z",
+      "errorMessage": "Order status is on-hold (awaiting payment verification in WooCommerce)."
+    },
+    {
+      "id": "evt-skip-1796030598893-183",
+      "source": "woocommerce",
+      "event": "order.created",
+      "orderId": "ord-wc-990006",
+      "invoiceNumber": "WT-WC-990006",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 10000,
+      "status": "skipped",
+      "skipReason": "Order status is pending payment in WooCommerce.",
+      "orderStatus": "Pending",
+      "resolvedOrderStatus": "Pending",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "UNPAID_SKIPPED",
+      "courierStatus": "PENDING_PAYMENT",
+      "courierSkipReason": "Order status is pending payment in WooCommerce.",
+      "smsSent": false,
+      "rawPayload": {
+        "id": 990006,
+        "number": "990006",
+        "status": "pending",
+        "total": "10000.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:18.612Z",
+        "date_paid": null,
+        "date_completed": null,
+        "payment_method": "payhere",
+        "payment_method_title": "PayHere Card Payment",
+        "transaction_id": "",
+        "needs_payment": true,
+        "needs_shipping": true,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "instance_id": "1",
+            "method_title": "Standard Courier Delivery",
+            "total": "500.00"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "E2E-TEST-ITEM",
+            "name": "Wireless Mechanical Keyboard",
+            "quantity": 1,
+            "price": "9500.00",
+            "total": "9500.00",
+            "weight": "0.5"
+          }
+        ],
+        "meta_data": [],
+        "refunds": []
+      },
+      "receivedAt": "2026-11-30T09:23:18.716Z",
+      "errorMessage": "Order status is pending payment in WooCommerce."
+    },
+    {
+      "id": "evt-1796030598515-128",
+      "source": "woocommerce",
+      "event": "order.created",
+      "orderId": "ord-wc-990005",
+      "invoiceNumber": "WT-WC-990005",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 20000,
+      "status": "success",
+      "orderStatus": "Pending",
+      "resolvedOrderStatus": "Pending",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "COURIER_DELIVERY",
+      "waybillId": "MOCKWB105",
+      "waybillNumber": "MOCKWB105",
+      "courierStatus": "BOOKED",
+      "transExpressResponse": {
+        "status": "success",
+        "message": "Record successfully added",
+        "order": {
+          "waybill_id": "MOCKWB105",
+          "tracking_number": "MOCKWB105"
+        }
+      },
+      "smsSent": true,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "smsCampaignId": "CMP-E2E-5",
+      "smsMessageId": "CMP-E2E-5",
+      "smsGateway": "SMSlenz",
+      "rawPayload": {
+        "id": 990005,
+        "number": "990005",
+        "status": "processing",
+        "total": "20000.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:17.696Z",
+        "date_paid": "2026-11-30T09:23:17.696Z",
+        "date_completed": null,
+        "payment_method": "cod",
+        "payment_method_title": "COD with Advance",
+        "transaction_id": "TX-990005",
+        "needs_payment": false,
+        "needs_shipping": true,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "instance_id": "1",
+            "method_title": "Standard Courier Delivery",
+            "total": "500.00"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "E2E-TEST-ITEM",
+            "name": "Wireless Mechanical Keyboard",
+            "quantity": 1,
+            "price": "9500.00",
+            "total": "9500.00",
+            "weight": "0.5"
+          }
+        ],
+        "meta_data": [
+          {
+            "key": "advance_paid",
+            "value": "5000"
+          },
+          {
+            "key": "balance_due",
+            "value": "15000"
+          }
+        ],
+        "refunds": []
+      },
+      "receivedAt": "2026-11-30T09:23:17.780Z"
+    },
+    {
+      "id": "evt-1796030597620-667",
+      "source": "woocommerce",
+      "event": "order.created",
+      "orderId": "ord-wc-990004",
+      "invoiceNumber": "WT-WC-990004",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 12500,
+      "status": "success",
+      "orderStatus": "Pending",
+      "resolvedOrderStatus": "Pending",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "COURIER_DELIVERY",
+      "waybillId": "MOCKWB104",
+      "waybillNumber": "MOCKWB104",
+      "courierStatus": "BOOKED",
+      "transExpressResponse": {
+        "status": "success",
+        "message": "Record successfully added",
+        "order": {
+          "waybill_id": "MOCKWB104",
+          "tracking_number": "MOCKWB104"
+        }
+      },
+      "smsSent": true,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "smsCampaignId": "CMP-E2E-4",
+      "smsMessageId": "CMP-E2E-4",
+      "smsGateway": "SMSlenz",
+      "rawPayload": {
+        "id": 990004,
+        "number": "990004",
+        "status": "processing",
+        "total": "12500.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:16.299Z",
+        "date_paid": null,
+        "date_completed": null,
+        "payment_method": "cod",
+        "payment_method_title": "Cash on delivery",
+        "transaction_id": "TX-990004",
+        "needs_payment": false,
+        "needs_shipping": true,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "instance_id": "1",
+            "method_title": "Standard Courier Delivery",
+            "total": "500.00"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "E2E-TEST-ITEM",
+            "name": "Wireless Mechanical Keyboard",
+            "quantity": 1,
+            "price": "9500.00",
+            "total": "9500.00",
+            "weight": "0.5"
+          }
+        ],
+        "meta_data": [],
+        "refunds": []
+      },
+      "receivedAt": "2026-11-30T09:23:16.400Z"
+    },
+    {
+      "id": "evt-1796030596204-455",
+      "source": "woocommerce",
+      "event": "order.created",
+      "orderId": "ord-wc-990003",
+      "invoiceNumber": "WT-WC-990003",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 10000,
+      "status": "success",
+      "orderStatus": "Pending",
+      "resolvedOrderStatus": "Pending",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "COURIER_DELIVERY",
+      "waybillId": "MOCKWB103",
+      "waybillNumber": "MOCKWB103",
+      "courierStatus": "BOOKED",
+      "transExpressResponse": {
+        "status": "success",
+        "message": "Record successfully added",
+        "order": {
+          "waybill_id": "MOCKWB103",
+          "tracking_number": "MOCKWB103"
+        }
+      },
+      "smsSent": true,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "smsCampaignId": "CMP-E2E-3",
+      "smsMessageId": "CMP-E2E-3",
+      "smsGateway": "SMSlenz",
+      "rawPayload": {
+        "id": 990003,
+        "number": "990003",
+        "status": "completed",
+        "total": "10000.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:15.339Z",
+        "date_paid": "2026-11-30T09:23:15.339Z",
+        "date_completed": "2026-11-30T09:23:15.339Z",
+        "payment_method": "onepay",
+        "payment_method_title": "OnePay",
+        "transaction_id": "TX-990003",
+        "needs_payment": false,
+        "needs_shipping": true,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "instance_id": "1",
+            "method_title": "Standard Courier Delivery",
+            "total": "500.00"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "E2E-TEST-ITEM",
+            "name": "Wireless Mechanical Keyboard",
+            "quantity": 1,
+            "price": "9500.00",
+            "total": "9500.00",
+            "weight": "0.5"
+          }
+        ],
+        "meta_data": [],
+        "refunds": []
+      },
+      "receivedAt": "2026-11-30T09:23:15.436Z"
+    },
+    {
+      "id": "evt-1796030594778-929",
+      "source": "woocommerce",
+      "event": "order.updated",
+      "orderId": "ord-wc-990002",
+      "invoiceNumber": "WT-WC-990002",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 10000,
+      "status": "success",
+      "orderStatus": "Pending",
+      "resolvedOrderStatus": "Pending",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "COURIER_DELIVERY",
+      "waybillId": "MOCKWB102",
+      "waybillNumber": "MOCKWB102",
+      "courierStatus": "BOOKED",
+      "transExpressResponse": {
+        "status": "success",
+        "message": "Record successfully added",
+        "order": {
+          "waybill_id": "MOCKWB102",
+          "tracking_number": "MOCKWB102"
+        }
+      },
+      "smsSent": true,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "smsCampaignId": "CMP-E2E-2",
+      "smsMessageId": "CMP-E2E-2",
+      "smsGateway": "SMSlenz",
+      "rawPayload": {
+        "id": 990002,
+        "number": "990002",
+        "status": "processing",
+        "total": "10000.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:13.524Z",
+        "date_paid": "2026-11-30T09:23:13.947Z",
+        "date_completed": null,
+        "payment_method": "mintpay",
+        "payment_method_title": "Mintpay",
+        "transaction_id": "MP-TX-990002",
+        "needs_payment": false,
+        "needs_shipping": true,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "instance_id": "1",
+            "method_title": "Standard Courier Delivery",
+            "total": "500.00"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "E2E-TEST-ITEM",
+            "name": "Wireless Mechanical Keyboard",
+            "quantity": 1,
+            "price": "9500.00",
+            "total": "9500.00",
+            "weight": "0.5"
+          }
+        ],
+        "meta_data": [],
+        "refunds": []
+      },
+      "receivedAt": "2026-11-30T09:23:14.041Z"
+    },
+    {
+      "id": "evt-skip-1796030593804-101",
+      "source": "woocommerce",
+      "event": "order.created",
+      "orderId": "ord-wc-990002",
+      "invoiceNumber": "WT-WC-990002",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 10000,
+      "status": "success",
+      "orderStatus": "Pending",
+      "resolvedOrderStatus": "Pending",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "COURIER_DELIVERY",
+      "courierStatus": "BOOKED",
+      "smsSent": true,
+      "rawPayload": {
+        "id": 990002,
+        "number": "990002",
+        "status": "pending",
+        "total": "10000.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:13.524Z",
+        "date_paid": null,
+        "date_completed": null,
+        "payment_method": "mintpay",
+        "payment_method_title": "Mintpay",
+        "transaction_id": "",
+        "needs_payment": true,
+        "needs_shipping": true,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "instance_id": "1",
+            "method_title": "Standard Courier Delivery",
+            "total": "500.00"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "E2E-TEST-ITEM",
+            "name": "Wireless Mechanical Keyboard",
+            "quantity": 1,
+            "price": "9500.00",
+            "total": "9500.00",
+            "weight": "0.5"
+          }
+        ],
+        "meta_data": [],
+        "refunds": []
+      },
+      "receivedAt": "2026-11-30T09:23:13.625Z",
+      "reconciledAt": "2026-11-30T09:23:14.698Z",
+      "waybillId": "MOCKWB102",
+      "waybillNumber": "MOCKWB102",
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "smsCampaignId": "CMP-E2E-2",
+      "smsMessageId": "CMP-E2E-2"
+    },
+    {
+      "id": "evt-1796030593429-985",
+      "source": "woocommerce",
+      "event": "order.created",
+      "orderId": "ord-wc-990001",
+      "invoiceNumber": "WT-WC-990001",
+      "customerName": "Nimal Perera",
+      "customerPhone": "+94771234567",
+      "amount": 10000,
+      "status": "success",
+      "orderStatus": "Pending",
+      "resolvedOrderStatus": "Pending",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Standard Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "COURIER_DELIVERY",
+      "waybillId": "MOCKWB101",
+      "waybillNumber": "MOCKWB101",
+      "courierStatus": "BOOKED",
+      "transExpressResponse": {
+        "status": "success",
+        "message": "Record successfully added",
+        "order": {
+          "waybill_id": "MOCKWB101",
+          "tracking_number": "MOCKWB101"
+        }
+      },
+      "smsSent": true,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "smsCampaignId": "CMP-E2E-1",
+      "smsMessageId": "CMP-E2E-1",
+      "smsGateway": "SMSlenz",
+      "rawPayload": {
+        "id": 990001,
+        "number": "990001",
+        "status": "processing",
+        "total": "10000.00",
+        "shipping_total": "500.00",
+        "date_created": "2026-11-30T09:23:12.544Z",
+        "date_paid": "2026-11-30T09:23:12.545Z",
+        "date_completed": null,
+        "payment_method": "payhere",
+        "payment_method_title": "PayHere Card Payment",
+        "transaction_id": "TX-990001",
+        "needs_payment": false,
+        "needs_shipping": true,
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera",
+          "phone": "0771234567",
+          "address_1": "123 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "instance_id": "1",
+            "method_title": "Standard Courier Delivery",
+            "total": "500.00"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "sku": "E2E-TEST-ITEM",
+            "name": "Wireless Mechanical Keyboard",
+            "quantity": 1,
+            "price": "9500.00",
+            "total": "9500.00",
+            "weight": "0.5"
+          }
+        ],
+        "meta_data": [],
+        "refunds": []
+      },
+      "receivedAt": "2026-11-30T09:23:12.662Z"
+    },
     {
       "id": "evt-uber-1795968464932-830",
       "source": "ubereats",
@@ -3061,6 +6804,215 @@
     }
   ],
   "customers": [],
-  "smsLogs": [],
-  "lastUpdated": "2026-11-29T16:08:42.659Z"
+  "smsLogs": [
+    {
+      "id": "sms-te-990015-1796030607973",
+      "campaignType": "single",
+      "senderId": "WOWTEK",
+      "messageTemplate": "Hi Legacy Recovery Test!\n\nYour WOWTEK order #990015 has been booked with Trans Express Courier.\n\nTracking No: TESTREC777\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+      "previewMessage": "Hi Legacy Recovery Test!\n\nYour WOWTEK order #990015 has been booked with Trans Express Courier.\n\nTracking No: TESTREC777\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+      "recipientsCount": 1,
+      "sentCount": 1,
+      "deliveredCount": 0,
+      "failedCount": 0,
+      "status": "Sent",
+      "timestamp": "2026-11-30T09:23:27.866Z",
+      "recipients": [
+        {
+          "name": "Legacy Recovery Test",
+          "phone": "+94771234567",
+          "source": "WooCommerce Trans Express",
+          "renderedMessage": "Hi Legacy Recovery Test!\n\nYour WOWTEK order #990015 has been booked with Trans Express Courier.\n\nTracking No: TESTREC777\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+          "status": "Sent",
+          "gatewayMessage": "Campaign ID: CMP-E2E-8"
+        }
+      ]
+    },
+    {
+      "id": "sms-te-990014-1796030604737",
+      "campaignType": "single",
+      "senderId": "WOWTEK",
+      "messageTemplate": "Hi Nimal Perera!\n\nYour WOWTEK order #990014 has been booked with Trans Express Courier.\n\nTracking No: MOCKWB107\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+      "previewMessage": "Hi Nimal Perera!\n\nYour WOWTEK order #990014 has been booked with Trans Express Courier.\n\nTracking No: MOCKWB107\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+      "recipientsCount": 1,
+      "sentCount": 1,
+      "deliveredCount": 0,
+      "failedCount": 0,
+      "status": "Sent",
+      "timestamp": "2026-11-30T09:23:24.655Z",
+      "recipients": [
+        {
+          "name": "Nimal Perera",
+          "phone": "+94771234567",
+          "source": "WooCommerce Trans Express",
+          "renderedMessage": "Hi Nimal Perera!\n\nYour WOWTEK order #990014 has been booked with Trans Express Courier.\n\nTracking No: MOCKWB107\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+          "status": "Sent",
+          "gatewayMessage": "Campaign ID: CMP-E2E-7"
+        }
+      ]
+    },
+    {
+      "id": "sms-te-990013-1796030602550",
+      "campaignType": "single",
+      "senderId": "WOWTEK",
+      "messageTemplate": "Hi Nimal Perera!\n\nYour WOWTEK order #990013 has been booked with Trans Express Courier.\n\nTracking No: MOCKWB106\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+      "previewMessage": "Hi Nimal Perera!\n\nYour WOWTEK order #990013 has been booked with Trans Express Courier.\n\nTracking No: MOCKWB106\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+      "recipientsCount": 1,
+      "sentCount": 1,
+      "deliveredCount": 0,
+      "failedCount": 0,
+      "status": "Sent",
+      "timestamp": "2026-11-30T09:23:22.457Z",
+      "recipients": [
+        {
+          "name": "Nimal Perera",
+          "phone": "+94771234567",
+          "source": "WooCommerce Trans Express",
+          "renderedMessage": "Hi Nimal Perera!\n\nYour WOWTEK order #990013 has been booked with Trans Express Courier.\n\nTracking No: MOCKWB106\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+          "status": "Sent",
+          "gatewayMessage": "Campaign ID: CMP-E2E-6"
+        }
+      ]
+    },
+    {
+      "id": "sms-te-990005-1796030598369",
+      "campaignType": "single",
+      "senderId": "WOWTEK",
+      "messageTemplate": "Hi Nimal Perera!\n\nYour WOWTEK order #990005 has been booked with Trans Express Courier.\n\nTracking No: MOCKWB105\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+      "previewMessage": "Hi Nimal Perera!\n\nYour WOWTEK order #990005 has been booked with Trans Express Courier.\n\nTracking No: MOCKWB105\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+      "recipientsCount": 1,
+      "sentCount": 1,
+      "deliveredCount": 0,
+      "failedCount": 0,
+      "status": "Sent",
+      "timestamp": "2026-11-30T09:23:18.297Z",
+      "recipients": [
+        {
+          "name": "Nimal Perera",
+          "phone": "+94771234567",
+          "source": "WooCommerce Trans Express",
+          "renderedMessage": "Hi Nimal Perera!\n\nYour WOWTEK order #990005 has been booked with Trans Express Courier.\n\nTracking No: MOCKWB105\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+          "status": "Sent",
+          "gatewayMessage": "Campaign ID: CMP-E2E-5"
+        }
+      ]
+    },
+    {
+      "id": "sms-te-990004-1796030597471",
+      "campaignType": "single",
+      "senderId": "WOWTEK",
+      "messageTemplate": "Hi Nimal Perera!\n\nYour WOWTEK order #990004 has been booked with Trans Express Courier.\n\nTracking No: MOCKWB104\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+      "previewMessage": "Hi Nimal Perera!\n\nYour WOWTEK order #990004 has been booked with Trans Express Courier.\n\nTracking No: MOCKWB104\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+      "recipientsCount": 1,
+      "sentCount": 1,
+      "deliveredCount": 0,
+      "failedCount": 0,
+      "status": "Sent",
+      "timestamp": "2026-11-30T09:23:17.400Z",
+      "recipients": [
+        {
+          "name": "Nimal Perera",
+          "phone": "+94771234567",
+          "source": "WooCommerce Trans Express",
+          "renderedMessage": "Hi Nimal Perera!\n\nYour WOWTEK order #990004 has been booked with Trans Express Courier.\n\nTracking No: MOCKWB104\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+          "status": "Sent",
+          "gatewayMessage": "Campaign ID: CMP-E2E-4"
+        }
+      ]
+    },
+    {
+      "id": "sms-te-990003-1796030596048",
+      "campaignType": "single",
+      "senderId": "WOWTEK",
+      "messageTemplate": "Hi Nimal Perera!\n\nYour WOWTEK order #990003 has been booked with Trans Express Courier.\n\nTracking No: MOCKWB103\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+      "previewMessage": "Hi Nimal Perera!\n\nYour WOWTEK order #990003 has been booked with Trans Express Courier.\n\nTracking No: MOCKWB103\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+      "recipientsCount": 1,
+      "sentCount": 1,
+      "deliveredCount": 0,
+      "failedCount": 0,
+      "status": "Sent",
+      "timestamp": "2026-11-30T09:23:15.976Z",
+      "recipients": [
+        {
+          "name": "Nimal Perera",
+          "phone": "+94771234567",
+          "source": "WooCommerce Trans Express",
+          "renderedMessage": "Hi Nimal Perera!\n\nYour WOWTEK order #990003 has been booked with Trans Express Courier.\n\nTracking No: MOCKWB103\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+          "status": "Sent",
+          "gatewayMessage": "Campaign ID: CMP-E2E-3"
+        }
+      ]
+    },
+    {
+      "id": "sms-te-990002-1796030594629",
+      "campaignType": "single",
+      "senderId": "WOWTEK",
+      "messageTemplate": "Hi Nimal Perera!\n\nYour WOWTEK order #990002 has been booked with Trans Express Courier.\n\nTracking No: MOCKWB102\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+      "previewMessage": "Hi Nimal Perera!\n\nYour WOWTEK order #990002 has been booked with Trans Express Courier.\n\nTracking No: MOCKWB102\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+      "recipientsCount": 1,
+      "sentCount": 1,
+      "deliveredCount": 0,
+      "failedCount": 0,
+      "status": "Sent",
+      "timestamp": "2026-11-30T09:23:14.554Z",
+      "recipients": [
+        {
+          "name": "Nimal Perera",
+          "phone": "+94771234567",
+          "source": "WooCommerce Trans Express",
+          "renderedMessage": "Hi Nimal Perera!\n\nYour WOWTEK order #990002 has been booked with Trans Express Courier.\n\nTracking No: MOCKWB102\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+          "status": "Sent",
+          "gatewayMessage": "Campaign ID: CMP-E2E-2"
+        }
+      ]
+    },
+    {
+      "id": "sms-te-990001-1796030593281",
+      "campaignType": "single",
+      "senderId": "WOWTEK",
+      "messageTemplate": "Hi Nimal Perera!\n\nYour WOWTEK order #990001 has been booked with Trans Express Courier.\n\nTracking No: MOCKWB101\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+      "previewMessage": "Hi Nimal Perera!\n\nYour WOWTEK order #990001 has been booked with Trans Express Courier.\n\nTracking No: MOCKWB101\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+      "recipientsCount": 1,
+      "sentCount": 1,
+      "deliveredCount": 0,
+      "failedCount": 0,
+      "status": "Sent",
+      "timestamp": "2026-11-30T09:23:13.209Z",
+      "recipients": [
+        {
+          "name": "Nimal Perera",
+          "phone": "+94771234567",
+          "source": "WooCommerce Trans Express",
+          "renderedMessage": "Hi Nimal Perera!\n\nYour WOWTEK order #990001 has been booked with Trans Express Courier.\n\nTracking No: MOCKWB101\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+          "status": "Sent",
+          "gatewayMessage": "Campaign ID: CMP-E2E-1"
+        }
+      ]
+    },
+    {
+      "id": "sms-te-990001-1796030525085",
+      "campaignType": "single",
+      "senderId": "WOWTEK",
+      "messageTemplate": "Hi Nimal Perera!\n\nYour WOWTEK order #990001 has been booked with Trans Express Courier.\n\nTracking No: MOCKWB101\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+      "previewMessage": "Hi Nimal Perera!\n\nYour WOWTEK order #990001 has been booked with Trans Express Courier.\n\nTracking No: MOCKWB101\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+      "recipientsCount": 1,
+      "sentCount": 1,
+      "deliveredCount": 0,
+      "failedCount": 0,
+      "status": "Sent",
+      "timestamp": "2026-11-30T09:22:05.010Z",
+      "recipients": [
+        {
+          "name": "Nimal Perera",
+          "phone": "+94771234567",
+          "source": "WooCommerce Trans Express",
+          "renderedMessage": "Hi Nimal Perera!\n\nYour WOWTEK order #990001 has been booked with Trans Express Courier.\n\nTracking No: MOCKWB101\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+          "status": "Sent",
+          "gatewayMessage": "Campaign ID: CMP-E2E-1"
+        }
+      ]
+    }
+  ],
+  "smsNotifications": [],
+  "lastUpdated": "2026-11-30T09:23:35.171Z"
 }

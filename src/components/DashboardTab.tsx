@@ -1624,11 +1624,13 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       {/* Live WooCommerce Webhook Audit Stream */}
       <WebhookAuditLogSection
         events={wooWebhookRows}
+        orders={orders}
+        waybills={waybills}
         onRefreshEvents={onRefreshWebhookEvents}
         onClearEvents={onClearWebhookEvents}
         onTriggerTestOrder={onTriggerTestOrder}
         title="Live WooCommerce Webhook Events & Transaction Stream"
-        subtitle="Actively listening for live orders placed on the store. Auto-executes Trans Express waybills and SMSlenz confirmations."
+        subtitle="Authoritative WooCommerce order verification active. Auto-executes Trans Express waybills and SMSlenz confirmations for eligible courier shipments."
         onNavigateTab={onNavigateTab}
         onOrderStatusSync={onOrderStatusSync}
       />

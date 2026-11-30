@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerStore, saveServerOrder, clearServerWebhookEvents } from '@/lib/serverStore';
 import { connectToMongoDB, isMongoConfigured } from '@/lib/mongodb';
+import { verifyAdminBearerToken } from '@/lib/adminAuth';
 import { Order, TransExpressWaybill, WebhookEvent, StoreMapping, Product } from '@/types';
 import { DEFAULT_STORE_MAPPINGS } from '@/lib/storeMappings';
 
@@ -168,6 +169,72 @@ export async function POST(req: NextRequest) {
       } catch {}
       const store = getServerStore();
       return NextResponse.json({ success: true, orders: store.orders });
+    }
+
+    if (
+      body.action === 'delete_test_artifacts' &&
+      process.env.NODE_ENV !== 'production'
+    ) {
+      const auth = verifyAdminBearerToken(req);
+      if (!auth.authorized) {
+        return NextResponse.json({ success: false, error: auth.error }, { status: 401 });
+      }
+      const wcOrderIds = Array.isArray(body.wcOrderIds)
+        ? body.wcOrderIds.map((v: unknown) => String(v).trim()).filter(Boolean)
+        : [];
+      const extraTrackings = Array.isArray(body.trackingNumbers)
+        ? body.trackingNumbers.map((v: unknown) => String(v).trim()).filter(Boolean)
+        : [];
+      const invoices = wcOrderIds.map((id: string) => `WT-WC-${id}`);
+      const orderIds = wcOrderIds.map((id: string) => `ord-wc-${id}`);
+
+      const store = getServerStore();
+      store.orders = store.orders.filter(
+        (o) =>
+          !wcOrderIds.includes(String(o.wcOrderId || '')) &&
+          !invoices.includes(o.invoiceNumber) &&
+          !orderIds.includes(o.id)
+      );
+      store.waybills = store.waybills.filter(
+        (w) =>
+          !wcOrderIds.includes(String(w.wcOrderId || '')) &&
+          !orderIds.includes(w.orderId) &&
+          !extraTrackings.includes(w.trackingNumber)
+      );
+      store.webhookEvents = store.webhookEvents.filter(
+        (e) =>
+          !invoices.includes(e.invoiceNumber || '') &&
+          !orderIds.includes(e.orderId || '')
+      );
+
+      const mongoConn = await connectToMongoDB().catch(() => null);
+      if (mongoConn && wcOrderIds.length > 0) {
+        const db = mongoConn.db;
+        await Promise.all([
+          db.collection('orders').deleteMany({
+            $or: [
+              { wcOrderId: { $in: wcOrderIds } },
+              { invoiceNumber: { $in: invoices } },
+              { id: { $in: orderIds } },
+            ],
+          }),
+          db.collection('waybills').deleteMany({
+            $or: [
+              { wcOrderId: { $in: wcOrderIds } },
+              { orderId: { $in: orderIds } },
+              ...(extraTrackings.length > 0 ? [{ trackingNumber: { $in: extraTrackings } }] : []),
+            ],
+          }),
+          db.collection('webhook_events').deleteMany({
+            $or: [{ invoiceNumber: { $in: invoices } }, { orderId: { $in: orderIds } }],
+          }),
+          db.collection('sms_notifications').deleteMany({
+            wcOrderId: { $in: wcOrderIds },
+          }),
+        ]);
+      }
+
+      return NextResponse.json({ success: true, cleaned: wcOrderIds.length });
     }
 
     const store = getServerStore();

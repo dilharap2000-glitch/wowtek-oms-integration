@@ -8,6 +8,7 @@ import {
 } from '@/lib/db';
 import {
   broadcastLiveUpdate,
+  getServerStore,
   saveServerOrder,
   saveServerWaybill,
   saveServerWebhookEvent,
@@ -24,6 +25,10 @@ import {
   evaluateWooOrderCourierEligibility,
   isGiftOrNonPhysicalItem,
 } from '@/lib/wooEligibility';
+import {
+  extractUnparsedTransExpressTracking,
+  findExistingWooOrderDoc,
+} from '@/lib/wooPaymentSync';
 import {
   resolveCustomerSmsPhone,
   sendTransExpressTrackingSms,
@@ -51,14 +56,18 @@ export interface ProcessWooOrderOptions {
   existingOrderDoc?: any;
   endpointOverrideUrl?: string;
   smsEndpointOverrideUrl?: string;
+  wooRestBaseOverride?: string;
+  skipWooRestCheck?: boolean;
 }
 
 export interface ProcessWooOrderResult {
   action:
     | 'skipped_unpaid_or_status'
+    | 'status_synced'
     | 'excluded_not_required'
     | 'manual_review'
     | 'already_booked'
+    | 'recovered_existing_waybill'
     | 'booked'
     | 'failed';
   reason?: string;
@@ -99,6 +108,84 @@ function buildSafeMongoUpdate(
   return { $set: setObj, $unset: unsetObj };
 }
 
+async function resolveHistoricalSkippedWebhookEvents(params: {
+  mongoConn: Awaited<ReturnType<typeof connectToMongoDB>>;
+  invoiceNumber: string;
+  orderId: string;
+  orderStatus: string;
+  courierStatus?: string;
+  courierDecision?: string;
+  waybillId?: string;
+  waybillNumber?: string;
+  smsSent?: boolean;
+  smsStatus?: Order['smsStatus'];
+  smsRecipient?: string;
+  smsCampaignId?: string;
+  reason?: string;
+}) {
+  const reconciledAt = new Date().toISOString();
+  const isNowBooked = Boolean(params.waybillNumber);
+
+  const patch: Partial<WebhookEvent> = {
+    orderId: params.orderId,
+    resolvedOrderStatus: params.orderStatus,
+    orderStatus: params.orderStatus,
+    courierStatus: params.courierStatus,
+    courierDecision: params.courierDecision,
+    reconciledAt,
+  };
+
+  if (isNowBooked) {
+    patch.status = 'success';
+    patch.waybillId = params.waybillId;
+    patch.waybillNumber = params.waybillNumber;
+    patch.skipReason = undefined;
+    patch.courierSkipReason = undefined;
+    patch.errorMessage = undefined;
+    if (params.smsSent !== undefined) patch.smsSent = params.smsSent;
+    if (params.smsStatus) patch.smsStatus = params.smsStatus;
+    if (params.smsRecipient) patch.smsRecipient = params.smsRecipient;
+    if (params.smsCampaignId) {
+      patch.smsCampaignId = params.smsCampaignId;
+      patch.smsMessageId = params.smsCampaignId;
+    }
+  } else if (params.courierStatus === 'COURIER_NOT_REQUIRED') {
+    patch.status = 'success';
+    patch.skipReason = params.reason;
+    patch.courierSkipReason = params.reason;
+  }
+
+  // Update process-local serverStore events too
+  const store = getServerStore();
+  store.webhookEvents.forEach((ev) => {
+    if (
+      ev.invoiceNumber === params.invoiceNumber &&
+      (ev.status === 'skipped' || (isNowBooked && !ev.waybillNumber))
+    ) {
+      Object.assign(ev, patch);
+      if (isNowBooked) {
+        delete ev.skipReason;
+        delete ev.courierSkipReason;
+        delete ev.errorMessage;
+      }
+    }
+  });
+
+  if (params.mongoConn) {
+    const filter = {
+      invoiceNumber: params.invoiceNumber,
+      status: 'skipped',
+    };
+    const updateOp = isNowBooked
+      ? buildSafeMongoUpdate(patch, ['skipReason', 'courierSkipReason', 'errorMessage', 'waybillError'])
+      : buildSafeMongoUpdate(patch);
+    await params.mongoConn.db
+      .collection('webhook_events')
+      .updateMany(filter, updateOp)
+      .catch(() => {});
+  }
+}
+
 export async function processWooOrderWithCourier(
   opts: ProcessWooOrderOptions
 ): Promise<ProcessWooOrderResult> {
@@ -114,7 +201,6 @@ export async function processWooOrderWithCourier(
   const invoiceNumber = `WT-WC-${wcOrderId}`;
   const bookingRef = `WT-TE-WC-${wcOrderId}`;
 
-  // Load real server-side config (MongoDB app_settings + fallback to getApiConfig)
   const mongoApiConfig = await readServerApiConfigFromMongo();
   const fallbackConfig = await getApiConfig().catch(() => ({} as ApiIntegrationConfig));
   const apiConfig: Partial<ApiIntegrationConfig> = {
@@ -122,7 +208,6 @@ export async function processWooOrderWithCourier(
     ...(mongoApiConfig || {}),
   };
 
-  // Load MongoDB connection, catalog, aliases, and existing order/waybill
   let mongoConn: Awaited<ReturnType<typeof connectToMongoDB>> = null;
   let catalog: Product[] = await getProducts();
   let aliases: ProductAlias[] = [];
@@ -138,17 +223,7 @@ export async function processWooOrderWithCourier(
         db.collection('product_aliases').find({}).toArray().catch(() => []),
         existingOrder
           ? Promise.resolve(existingOrder)
-          : db
-              .collection('orders')
-              .findOne({
-                $or: [
-                  { invoiceNumber },
-                  { wcOrderId },
-                  { wcOrderId: Number(wcOrderId) },
-                  { id: `ord-wc-${wcOrderId}` },
-                ],
-              })
-              .catch(() => null),
+          : findExistingWooOrderDoc(db, wcOrderId),
         db
           .collection('waybills')
           .findOne({
@@ -158,6 +233,10 @@ export async function processWooOrderWithCourier(
               { wcOrderId: Number(wcOrderId) },
               { orderId: `ord-wc-${wcOrderId}` },
               { orderId: invoiceNumber },
+              ...(existingOrder?.id ? [{ orderId: existingOrder.id }] : []),
+              ...(existingOrder?.waybillNumber
+                ? [{ trackingNumber: existingOrder.waybillNumber }]
+                : []),
             ],
             status: { $ne: 'Failed' },
           })
@@ -172,96 +251,62 @@ export async function processWooOrderWithCourier(
       }
       if (foundOrder) existingOrder = foundOrder;
       if (foundWaybill) existingWaybill = foundWaybill;
+    } else {
+      const store = getServerStore();
+      if (!existingOrder) {
+        existingOrder =
+          store.orders.find(
+            (o) =>
+              o.invoiceNumber === invoiceNumber ||
+              String(o.wcOrderId || '') === wcOrderId ||
+              o.id === `ord-wc-${wcOrderId}` ||
+              o.id.startsWith(`ord-wc-${wcOrderId}-`)
+          ) || null;
+      }
+      existingWaybill =
+        store.waybills.find(
+          (w) =>
+            w.bookingRef === bookingRef ||
+            String(w.wcOrderId || '') === wcOrderId ||
+            w.orderId === invoiceNumber ||
+            (existingOrder &&
+              (w.orderId === existingOrder.id || w.trackingNumber === existingOrder.waybillNumber))
+        ) || null;
     }
   } catch (err: any) {
     console.warn('[WooCourierPipeline] MongoDB pre-check error:', err?.message || err);
   }
 
-  // Evaluate simplified delivery-method-based WooCommerce courier eligibility
+  // Evaluate eligibility + authoritative WooCommerce REST payment truth
   const eligibility = await evaluateWooOrderCourierEligibility({
     rawOrderObj,
     catalog,
     apiConfig,
     existingOrderDoc: existingOrder,
     allowManualReviewOverride: opts.allowManualReviewOverride,
+    wooRestBaseOverride:
+      process.env.NODE_ENV !== 'production' ? opts.wooRestBaseOverride : undefined,
+    skipWooRestCheck: opts.skipWooRestCheck,
   });
 
-  const billing = rawOrderObj?.billing || {};
-  const shipping = rawOrderObj?.shipping || {};
+  const effectiveRaw = eligibility.effectiveRawOrderObj || rawOrderObj;
+  const billing = effectiveRaw?.billing || {};
+  const shipping = effectiveRaw?.shipping || {};
   const firstName = shipping.first_name || billing.first_name || 'Online';
   const lastName = shipping.last_name || billing.last_name || 'Customer';
   const customerName = `${firstName} ${lastName}`.trim() || 'Online Customer';
   const customerPhone = String(
-    billing.phone || shipping.phone || rawOrderObj?.customer_phone || ''
+    billing.phone || shipping.phone || effectiveRaw?.customer_phone || ''
   ).trim();
   const deliveryAddress = String(
-    shipping.address_1 || billing.address_1 || rawOrderObj?.shipping_address || ''
+    shipping.address_1 || billing.address_1 || effectiveRaw?.shipping_address || ''
   ).trim();
   const city = String(shipping.city || billing.city || '').trim() || 'Colombo';
   const state = String(shipping.state || billing.state || '').trim();
-  const grossTotal = parseFloat(rawOrderObj?.total || '0') || 0;
+  const grossTotal = parseFloat(effectiveRaw?.total || '0') || 0;
 
-  // 1. Unpaid / Non-processing status -> skip importing & never book waybill
-  if (!eligibility.shouldImportOrder) {
-    const skipReason = eligibility.reason || `Order status '${rawOrderObj?.status || 'pending'}' skipped.`;
-    const skippedEvent: WebhookEvent = {
-      id: `evt-skip-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
-      source,
-      event: eventTopic,
-      orderId: existingOrder?.id || `ord-wc-${wcOrderId}`,
-      invoiceNumber,
-      customerName,
-      customerPhone,
-      amount: grossTotal,
-      status: 'skipped',
-      skipReason,
-      orderStatus: String(rawOrderObj?.status || 'pending'),
-      courierStatus: 'COURIER_NOT_REQUIRED',
-      courierSkipReason: skipReason,
-      rawPayload: rawOrderObj,
-      receivedAt,
-      errorMessage: skipReason,
-    };
-
-    if (mongoConn) {
-      await Promise.all([
-        mongoConn.db.collection('webhook_events').updateOne(
-          { id: skippedEvent.id },
-          { $set: skippedEvent },
-          { upsert: true }
-        ),
-        mongoConn.db.collection('webhook_logs').insertOne({
-          event: 'order.skipped',
-          orderId: wcOrderId,
-          status: rawOrderObj?.status || 'pending',
-          reason: skipReason,
-          createdAt: new Date(),
-        }),
-      ]).catch(() => {});
-    }
-
-    saveServerWebhookEvent(skippedEvent);
-    await saveWebhookEvent(skippedEvent);
-    broadcastLiveUpdate({
-      type: 'webhook_skipped',
-      event: skippedEvent,
-      timestamp: receivedAt,
-    });
-
-    return {
-      action: 'skipped_unpaid_or_status',
-      reason: skipReason,
-      webhookEvent: skippedEvent,
-      smsSent: false,
-      smsRecipient: customerPhone,
-      atlasConnected: Boolean(mongoConn),
-      mongoDbName: mongoConn?.db.databaseName || '',
-    };
-  }
-
-  // 2. Build/normalize Order Items & Financial Calculations
   const stableOrderId = existingOrder?.id || `ord-wc-${wcOrderId}`;
-  const lineItemsRaw: any[] = Array.isArray(rawOrderObj?.line_items) ? rawOrderObj.line_items : [];
+  const lineItemsRaw: any[] = Array.isArray(effectiveRaw?.line_items) ? effectiveRaw.line_items : [];
 
   let hasUnregisteredItems = false;
   let unregisteredItemsCount = 0;
@@ -282,7 +327,6 @@ export async function processWooOrderWithCourier(
       ? (matched.stockStore || 0) + (matched.stockWarehouse || 0)
       : 0;
 
-    // Digital / Gift items don't require physical warehouse stock checks
     const isDigitalGift = isGiftOrNonPhysicalItem(li, matched);
     const isRegistered = Boolean(
       isDigitalGift ||
@@ -291,7 +335,10 @@ export async function processWooOrderWithCourier(
           matched.costPrice > 0 &&
           (availableStock >= quantity || existingOrder?.inventoryDeducted))
     );
-    const costPrice = matched && typeof matched.costPrice === 'number' && matched.costPrice > 0 ? matched.costPrice : 0;
+    const costPrice =
+      matched && typeof matched.costPrice === 'number' && matched.costPrice > 0
+        ? matched.costPrice
+        : 0;
 
     if (!isRegistered) {
       hasUnregisteredItems = true;
@@ -306,6 +353,7 @@ export async function processWooOrderWithCourier(
       unitPrice,
       costPrice,
       isRegistered,
+      ...(isDigitalGift ? { isDigitalGift: true } : {}),
     };
   });
 
@@ -315,7 +363,7 @@ export async function processWooOrderWithCourier(
     items.push({
       sku: 'WT-WC-DIRECT',
       barcode: '4792038100142',
-      name: rawOrderObj?.item_name || 'WooCommerce Web Order Item',
+      name: effectiveRaw?.item_name || 'WooCommerce Web Order Item',
       quantity: 1,
       unitPrice: grossTotal,
       costPrice: 0,
@@ -323,14 +371,23 @@ export async function processWooOrderWithCourier(
     });
   }
 
+  const physicalItemsForManifest = items
+    .filter((it) => !it.isDigitalGift)
+    .map((it) => ({
+      sku: it.sku,
+      name: it.name,
+      quantity: it.quantity,
+      unitPrice: it.unitPrice,
+    }));
+
   const computedTotal = grossTotal || items.reduce((s, i) => s + i.unitPrice * i.quantity, 0);
   const costOfGoods = items.reduce((s, i) => s + (i.costPrice || 0) * i.quantity, 0);
 
   const rawPayment = String(
-    rawOrderObj?.payment_method || rawOrderObj?.payment_method_title || 'card'
+    effectiveRaw?.payment_method || effectiveRaw?.payment_method_title || 'card'
   ).toLowerCase();
   let paymentGateway = 'card_online';
-  let paymentGatewayName = rawOrderObj?.payment_method_title || 'Online Card Payment';
+  let paymentGatewayName = effectiveRaw?.payment_method_title || 'Online Card Payment';
   let gatewayFeePercent = 3.0;
 
   if (eligibility.isCod) {
@@ -357,12 +414,17 @@ export async function processWooOrderWithCourier(
     paymentGateway = 'payhere';
     paymentGatewayName = 'PayHere Online Gateway';
     gatewayFeePercent = 3.0;
+  } else if (rawPayment.includes('bacs')) {
+    paymentGateway = 'bank_transfer';
+    paymentGatewayName = effectiveRaw?.payment_method_title || 'Direct Bank Transfer';
+    gatewayFeePercent = 0.0;
   }
 
   const gatewayFeeAmount = Math.round((computedTotal * gatewayFeePercent) / 100);
-  const rawShippingTotal = Number(rawOrderObj?.shipping_total);
+  const rawShippingTotal = Number(effectiveRaw?.shipping_total);
   const courierFee =
-    eligibility.courierStatus === 'COURIER_NOT_REQUIRED'
+    eligibility.courierStatus === 'COURIER_NOT_REQUIRED' ||
+    !eligibility.paymentTruth.shouldBookCourier
       ? 0
       : !Number.isNaN(rawShippingTotal) && rawShippingTotal > 0
       ? rawShippingTotal
@@ -374,14 +436,386 @@ export async function processWooOrderWithCourier(
   const netProfit = hasUnregisteredItems
     ? 0
     : Math.round(computedTotal - costOfGoods - gatewayFeeAmount - courierFee);
-  const finalOrderStatus: OrderStatus = hasUnregisteredItems ? 'Pending' : 'Processing';
 
+  const authoritativeOrderStatus: OrderStatus = eligibility.paymentTruth.omsOrderStatus;
+  const phoneResolution = resolveCustomerSmsPhone({
+    billingPhone: billing.phone,
+    shippingPhone: shipping.phone,
+    fallbackPhone: customerPhone,
+  });
   const geo = resolveSriLankaLocation({
     city,
     state,
     address: deliveryAddress,
-    explicitCityId: shipping.city_id || billing.city_id || rawOrderObj?.city_id,
+    explicitCityId: shipping.city_id || billing.city_id || effectiveRaw?.city_id,
   });
+
+  // 1. Unpaid / Pending / On-Hold / Cancelled / Failed / Refunded ->
+  //    Synchronize OMS order status accurately without booking Trans Express or sending SMS.
+  if (!eligibility.paymentTruth.shouldBookCourier) {
+    const hasExistingWaybill = Boolean(
+      existingWaybill || (existingOrder?.waybillGenerated && existingOrder?.waybillNumber)
+    );
+    const isTerminal =
+      eligibility.paymentTruth.isFullyRefunded ||
+      eligibility.paymentTruth.wcStatus === 'cancelled' ||
+      eligibility.paymentTruth.wcStatus === 'failed';
+
+    const skipReason =
+      eligibility.reason ||
+      `Order status '${eligibility.paymentTruth.wcStatus}' skipped (${eligibility.paymentTruth.paymentStatusLabel}).`;
+
+    const syncedUnpaidOrder: Order = {
+      ...(existingOrder || {}),
+      id: stableOrderId,
+      invoiceNumber,
+      wcOrderId,
+      wcStatus: eligibility.paymentTruth.wcStatus,
+      refundedTotal: eligibility.paymentTruth.refundedTotal,
+      channel: 'woocommerce',
+      channelName: 'WooCommerce Store',
+      paymentGateway,
+      paymentGatewayName,
+      customerName,
+      customerPhone: phoneResolution.formattedPhone || customerPhone,
+      deliveryAddress,
+      city,
+      items,
+      grossTotal: computedTotal,
+      platformFeePercent: 0,
+      platformFeeAmount: 0,
+      gatewayFeePercent,
+      gatewayFeeAmount,
+      courierFee: hasExistingWaybill ? existingOrder?.courierFee ?? courierFee : 0,
+      costOfGoods,
+      netProfit,
+      profitStatus,
+      hasUnregisteredItems,
+      unregisteredItemsCount,
+      status: authoritativeOrderStatus,
+      isPaid: false,
+      datePaid: eligibility.paymentTruth.datePaid,
+      paymentStatus: eligibility.paymentTruth.paymentStatusLabel,
+      transactionId:
+        eligibility.paymentTruth.transactionId || existingOrder?.transactionId,
+      shippingMethod: eligibility.shippingMethod,
+      shippingMethodTitle: eligibility.shippingMethodTitle,
+      shippingInstanceId: eligibility.shippingInstanceId,
+      courierDecision: hasExistingWaybill ? existingOrder?.courierDecision : 'UNPAID_SKIPPED',
+      courierDecisionReason: skipReason,
+      courierCodAmount: hasExistingWaybill ? existingOrder?.courierCodAmount ?? 0 : 0,
+      waybillGenerated: Boolean(hasExistingWaybill),
+      waybillNumber: existingWaybill?.trackingNumber || existingOrder?.waybillNumber,
+      waybillId: existingWaybill?.id || existingOrder?.waybillId,
+      transExpressTrackingNumber:
+        existingWaybill?.trackingNumber || existingOrder?.transExpressTrackingNumber,
+      courierStatus: hasExistingWaybill
+        ? existingOrder?.courierStatus || 'BOOKED'
+        : isTerminal
+        ? 'COURIER_NOT_REQUIRED'
+        : 'PENDING_PAYMENT',
+      courierSkipReason: hasExistingWaybill ? undefined : skipReason,
+      waybillBookingRef: bookingRef,
+      createdAt: existingOrder?.createdAt || effectiveRaw?.date_created || receivedAt,
+      updatedAt: receivedAt,
+      notes: `Live WooCommerce Order #${wcOrderId} (WC: ${eligibility.paymentTruth.wcStatus}). ${skipReason}`.trim(),
+    };
+
+    const syncEvent: WebhookEvent = {
+      id: `${isTerminal ? 'evt-sync' : 'evt-skip'}-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      source,
+      event: eventTopic,
+      orderId: syncedUnpaidOrder.id,
+      invoiceNumber,
+      customerName,
+      customerPhone: syncedUnpaidOrder.customerPhone,
+      amount: computedTotal,
+      status: isTerminal ? 'success' : 'skipped',
+      skipReason,
+      orderStatus: authoritativeOrderStatus,
+      resolvedOrderStatus: authoritativeOrderStatus,
+      shippingMethod: eligibility.shippingMethod,
+      shippingMethodTitle: eligibility.shippingMethodTitle,
+      shippingInstanceId: eligibility.shippingInstanceId,
+      courierDecision: syncedUnpaidOrder.courierDecision,
+      courierStatus: syncedUnpaidOrder.courierStatus,
+      courierSkipReason: skipReason,
+      smsSent: false,
+      rawPayload: effectiveRaw,
+      receivedAt,
+      errorMessage: isTerminal ? undefined : skipReason,
+    };
+
+    if (mongoConn) {
+      await Promise.all([
+        mongoConn.db.collection('orders').updateOne(
+          { $or: [{ id: stableOrderId }, { invoiceNumber }] },
+          buildSafeMongoUpdate(syncedUnpaidOrder),
+          { upsert: true }
+        ),
+        mongoConn.db.collection('webhook_events').updateOne(
+          { id: syncEvent.id },
+          buildSafeMongoUpdate(syncEvent),
+          { upsert: true }
+        ),
+        mongoConn.db.collection('webhook_logs').insertOne({
+          event: isTerminal ? 'order.status_synced' : 'order.skipped',
+          orderId: wcOrderId,
+          status: eligibility.paymentTruth.wcStatus,
+          reason: skipReason,
+          createdAt: new Date(),
+        }),
+      ]).catch(() => {});
+
+      if (isTerminal) {
+        await resolveHistoricalSkippedWebhookEvents({
+          mongoConn,
+          invoiceNumber,
+          orderId: syncedUnpaidOrder.id,
+          orderStatus: authoritativeOrderStatus,
+          courierStatus: syncedUnpaidOrder.courierStatus,
+          courierDecision: syncedUnpaidOrder.courierDecision,
+          reason: skipReason,
+        });
+      }
+    }
+
+    saveServerOrder(syncedUnpaidOrder);
+    await saveOrder(syncedUnpaidOrder);
+    saveServerWebhookEvent(syncEvent);
+    await saveWebhookEvent(syncEvent);
+    broadcastLiveUpdate({
+      type: isTerminal ? 'order_saved' : 'webhook_skipped',
+      order: syncedUnpaidOrder,
+      event: syncEvent,
+      timestamp: receivedAt,
+    });
+
+    return {
+      action: isTerminal ? 'status_synced' : 'skipped_unpaid_or_status',
+      reason: skipReason,
+      order: syncedUnpaidOrder,
+      waybill: existingWaybill || null,
+      webhookEvent: syncEvent,
+      smsSent: false,
+      smsRecipient: syncedUnpaidOrder.customerPhone,
+      atlasConnected: Boolean(mongoConn),
+      mongoDbName: mongoConn?.db.databaseName || '',
+    };
+  }
+
+  // 2. Check for previously unparsed Trans Express tracking numbers (e.g. WT-WC-9803 with "waybill_id":"BG714451" inside waybillError)
+  const unparsedRecoveredTracking =
+    !existingWaybill && !(existingOrder?.waybillGenerated && existingOrder?.waybillNumber)
+      ? extractUnparsedTransExpressTracking(existingOrder)
+      : null;
+
+  if (unparsedRecoveredTracking) {
+    const recoveredWaybillId =
+      existingOrder?.waybillId || unparsedRecoveredTracking;
+    const bookingDate = `${new Date().toLocaleDateString('en-GB')} ${new Date().toLocaleTimeString(
+      [],
+      { hour: '2-digit', minute: '2-digit' }
+    )}`;
+
+    const recoveredWaybill: TransExpressWaybill = {
+      id: recoveredWaybillId,
+      orderId: stableOrderId,
+      wcOrderId,
+      bookingRef,
+      trackingNumber: unparsedRecoveredTracking,
+      recipientName: customerName,
+      recipientPhone: normalizeTransExpressPhone(customerPhone) || customerPhone,
+      destination: `${deliveryAddress}, ${city}`,
+      district: geo.district,
+      cityId: geo.cityId,
+      codAmount: eligibility.codAmount,
+      weightKg: eligibility.weightKg,
+      status: 'Queued',
+      bookingDate,
+      courierNotes: `Recovered Trans Express Waybill (${unparsedRecoveredTracking}). WooCommerce Order #${wcOrderId}. ${paymentGatewayName}`,
+      labelPrinted: false,
+      attemptCount: Number(existingOrder?.waybillAttempts || 1),
+      smsStatus: existingOrder?.smsStatus || 'PENDING',
+      smsRecipient: phoneResolution.formattedPhone || customerPhone,
+      labelSource: 'internal_dispatch_document',
+      itemsManifest: physicalItemsForManifest,
+    };
+
+    const recoveredOrder: Order = {
+      ...(existingOrder || {}),
+      id: stableOrderId,
+      invoiceNumber,
+      wcOrderId,
+      wcStatus: eligibility.paymentTruth.wcStatus,
+      refundedTotal: eligibility.paymentTruth.refundedTotal,
+      channel: 'woocommerce',
+      channelName: 'WooCommerce Store',
+      paymentGateway,
+      paymentGatewayName,
+      customerName,
+      customerPhone: phoneResolution.formattedPhone || customerPhone,
+      deliveryAddress,
+      city,
+      items,
+      grossTotal: computedTotal,
+      platformFeePercent: 0,
+      platformFeeAmount: 0,
+      gatewayFeePercent,
+      gatewayFeeAmount,
+      courierFee,
+      costOfGoods,
+      netProfit,
+      profitStatus,
+      hasUnregisteredItems,
+      unregisteredItemsCount,
+      status: authoritativeOrderStatus,
+      isPaid: eligibility.isPaid,
+      datePaid: eligibility.paymentTruth.datePaid,
+      paymentStatus: eligibility.paymentTruth.paymentStatusLabel,
+      transactionId: eligibility.paymentTruth.transactionId || existingOrder?.transactionId,
+      shippingMethod: eligibility.shippingMethod,
+      shippingMethodTitle: eligibility.shippingMethodTitle,
+      shippingInstanceId: eligibility.shippingInstanceId,
+      courierDecision: eligibility.decision,
+      courierDecisionReason: eligibility.reason,
+      courierCodAmount: eligibility.codAmount,
+      waybillGenerated: true,
+      waybillNumber: unparsedRecoveredTracking,
+      waybillId: recoveredWaybill.id,
+      transExpressTrackingNumber: unparsedRecoveredTracking,
+      waybillError: undefined,
+      courierStatus: 'BOOKED',
+      courierSkipReason: undefined,
+      waybillBookingRef: bookingRef,
+      createdAt: existingOrder?.createdAt || effectiveRaw?.date_created || receivedAt,
+      updatedAt: receivedAt,
+    };
+
+    if (mongoConn) {
+      await Promise.all([
+        mongoConn.db.collection('orders').updateOne(
+          { $or: [{ id: stableOrderId }, { invoiceNumber }] },
+          buildSafeMongoUpdate(recoveredOrder, ['waybillError', 'courierSkipReason']),
+          { upsert: true }
+        ),
+        mongoConn.db.collection('waybills').updateOne(
+          {
+            $or: [
+              { id: recoveredWaybill.id },
+              { trackingNumber: recoveredWaybill.trackingNumber },
+              { bookingRef },
+            ],
+          },
+          buildSafeMongoUpdate(recoveredWaybill),
+          { upsert: true }
+        ),
+      ]).catch(() => {});
+    }
+
+    saveServerOrder(recoveredOrder);
+    await saveOrder(recoveredOrder);
+    saveServerWaybill(recoveredWaybill);
+    await saveWaybill(recoveredWaybill);
+
+    const smsResult = await sendTransExpressTrackingSms({
+      wcOrderId,
+      orderId: recoveredOrder.id,
+      waybillId: recoveredWaybill.id,
+      trackingNumber: recoveredWaybill.trackingNumber,
+      customerName,
+      billingPhone: billing.phone,
+      shippingPhone: shipping.phone,
+      fallbackPhone: customerPhone,
+      overrideConfig: apiConfig,
+      endpointOverrideUrl:
+        process.env.NODE_ENV !== 'production' ? opts.smsEndpointOverrideUrl : undefined,
+    });
+
+    recoveredOrder.smsStatus = smsResult.status;
+    recoveredOrder.smsRecipient = smsResult.recipient;
+    recoveredOrder.smsCampaignId = smsResult.campaignId;
+    recoveredOrder.smsSentAt = smsResult.sentAt;
+    recoveredOrder.smsRetryCount = smsResult.retryCount;
+    recoveredOrder.smsError = smsResult.error;
+    recoveredOrder.smsNotificationKey = smsResult.notificationKey;
+    recoveredOrder.smsConfirmationSent = smsResult.status === 'SENT';
+
+    await resolveHistoricalSkippedWebhookEvents({
+      mongoConn,
+      invoiceNumber,
+      orderId: recoveredOrder.id,
+      orderStatus: recoveredOrder.status,
+      courierStatus: 'BOOKED',
+      courierDecision: recoveredOrder.courierDecision,
+      waybillId: recoveredWaybill.id,
+      waybillNumber: recoveredWaybill.trackingNumber,
+      smsSent: smsResult.status === 'SENT',
+      smsStatus: smsResult.status,
+      smsRecipient: smsResult.recipient,
+      smsCampaignId: smsResult.campaignId,
+    });
+
+    const recoverEvent: WebhookEvent = {
+      id: `evt-rec-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      source,
+      event: `${eventTopic} (waybill_recovered)`,
+      orderId: recoveredOrder.id,
+      invoiceNumber,
+      customerName,
+      customerPhone: recoveredOrder.customerPhone,
+      amount: computedTotal,
+      status: 'success',
+      orderStatus: recoveredOrder.status,
+      resolvedOrderStatus: recoveredOrder.status,
+      shippingMethod: eligibility.shippingMethod,
+      shippingMethodTitle: eligibility.shippingMethodTitle,
+      shippingInstanceId: eligibility.shippingInstanceId,
+      courierDecision: eligibility.decision,
+      waybillId: recoveredWaybill.id,
+      waybillNumber: recoveredWaybill.trackingNumber,
+      courierStatus: 'BOOKED',
+      smsSent: smsResult.status === 'SENT',
+      smsStatus: smsResult.status,
+      smsRecipient: smsResult.recipient,
+      smsCampaignId: smsResult.campaignId,
+      rawPayload: effectiveRaw,
+      receivedAt,
+    };
+
+    saveServerWebhookEvent(recoverEvent);
+    await saveWebhookEvent(recoverEvent);
+    if (mongoConn) {
+      await mongoConn.db
+        .collection('webhook_events')
+        .updateOne({ id: recoverEvent.id }, buildSafeMongoUpdate(recoverEvent), { upsert: true })
+        .catch(() => {});
+    }
+
+    broadcastLiveUpdate({
+      type: 'waybill_saved',
+      waybill: recoveredWaybill,
+      order: recoveredOrder,
+      event: recoverEvent,
+      timestamp: receivedAt,
+    });
+
+    return {
+      action: 'recovered_existing_waybill',
+      reason: `Recovered existing Trans Express waybill ${recoveredWaybill.trackingNumber} without re-booking.`,
+      order: recoveredOrder,
+      waybill: recoveredWaybill,
+      webhookEvent: recoverEvent,
+      smsSent: smsResult.status === 'SENT',
+      smsStatus: smsResult.status,
+      smsRecipient: smsResult.recipient,
+      smsCampaignId: smsResult.campaignId,
+      smsError: smsResult.error,
+      smsDuplicatePrevented: Boolean(smsResult.skippedDuplicate),
+      atlasConnected: Boolean(mongoConn),
+      mongoDbName: mongoConn?.db.databaseName || '',
+    };
+  }
 
   // 3. Duplicate Prevention Check: Already booked?
   if (
@@ -398,12 +832,14 @@ export async function processWooOrderWithCourier(
       id: stableOrderId,
       invoiceNumber,
       wcOrderId,
+      wcStatus: eligibility.paymentTruth.wcStatus,
+      refundedTotal: eligibility.paymentTruth.refundedTotal,
       channel: 'woocommerce',
       channelName: 'WooCommerce Store',
       paymentGateway,
       paymentGatewayName,
       customerName,
-      customerPhone,
+      customerPhone: phoneResolution.formattedPhone || customerPhone,
       deliveryAddress,
       city,
       items,
@@ -418,11 +854,11 @@ export async function processWooOrderWithCourier(
       profitStatus,
       hasUnregisteredItems,
       unregisteredItemsCount,
-      status: finalOrderStatus,
+      status: authoritativeOrderStatus,
       isPaid: eligibility.isPaid,
-      datePaid: rawOrderObj?.date_paid || rawOrderObj?.date_paid_gmt || null,
-      paymentStatus: eligibility.isPaid ? 'Paid' : eligibility.isCod ? 'COD' : 'Paid',
-      transactionId: rawOrderObj?.transaction_id || existingOrder?.transactionId,
+      datePaid: eligibility.paymentTruth.datePaid,
+      paymentStatus: eligibility.paymentTruth.paymentStatusLabel,
+      transactionId: eligibility.paymentTruth.transactionId || existingOrder?.transactionId,
       shippingMethod: eligibility.shippingMethod,
       shippingMethodTitle: eligibility.shippingMethodTitle,
       shippingInstanceId: eligibility.shippingInstanceId,
@@ -437,12 +873,16 @@ export async function processWooOrderWithCourier(
       courierStatus: 'BOOKED',
       courierSkipReason: undefined,
       waybillBookingRef: bookingRef,
-      createdAt: existingOrder?.createdAt || rawOrderObj?.date_created || receivedAt,
+      createdAt: existingOrder?.createdAt || effectiveRaw?.date_created || receivedAt,
       updatedAt: receivedAt,
     };
 
     const preservedWaybillObj: TransExpressWaybill | null = existingWaybill
-      ? { ...existingWaybill, id: existingWaybill.id || preservedWaybillId }
+      ? {
+          ...existingWaybill,
+          id: existingWaybill.id || preservedWaybillId,
+          itemsManifest: existingWaybill.itemsManifest || physicalItemsForManifest,
+        }
       : null;
 
     if (mongoConn) {
@@ -451,6 +891,20 @@ export async function processWooOrderWithCourier(
         buildSafeMongoUpdate(updatedOrder, ['waybillError', 'courierSkipReason']),
         { upsert: true }
       );
+      await resolveHistoricalSkippedWebhookEvents({
+        mongoConn,
+        invoiceNumber,
+        orderId: updatedOrder.id,
+        orderStatus: updatedOrder.status,
+        courierStatus: 'BOOKED',
+        courierDecision: updatedOrder.courierDecision,
+        waybillId: preservedWaybillId,
+        waybillNumber: preservedTracking,
+        smsSent: Boolean(updatedOrder.smsConfirmationSent),
+        smsStatus: updatedOrder.smsStatus,
+        smsRecipient: updatedOrder.smsRecipient,
+        smsCampaignId: updatedOrder.smsCampaignId,
+      });
     }
     saveServerOrder(updatedOrder);
     await saveOrder(updatedOrder);
@@ -462,10 +916,11 @@ export async function processWooOrderWithCourier(
       orderId: updatedOrder.id,
       invoiceNumber,
       customerName,
-      customerPhone,
+      customerPhone: updatedOrder.customerPhone,
       amount: computedTotal,
       status: 'success',
       orderStatus: updatedOrder.status,
+      resolvedOrderStatus: updatedOrder.status,
       shippingMethod: eligibility.shippingMethod,
       shippingMethodTitle: eligibility.shippingMethodTitle,
       shippingInstanceId: eligibility.shippingInstanceId,
@@ -475,9 +930,9 @@ export async function processWooOrderWithCourier(
       courierStatus: 'BOOKED',
       smsSent: Boolean(updatedOrder.smsConfirmationSent),
       smsStatus: updatedOrder.smsStatus,
-      smsRecipient: updatedOrder.smsRecipient || resolveCustomerSmsPhone({ billingPhone: billing.phone, shippingPhone: shipping.phone, fallbackPhone: customerPhone }).formattedPhone,
+      smsRecipient: updatedOrder.smsRecipient || phoneResolution.formattedPhone,
       smsCampaignId: updatedOrder.smsCampaignId,
-      rawPayload: rawOrderObj,
+      rawPayload: effectiveRaw,
       receivedAt,
     };
     saveServerWebhookEvent(dupEvent);
@@ -505,7 +960,7 @@ export async function processWooOrderWithCourier(
     };
   }
 
-  // 4. Excluded Order (Store Pickup / Gift Product) -> Save Order with COURIER_NOT_REQUIRED, NEVER call Trans Express
+  // 4. Excluded Order (Store Pickup / Pure eGift Order) -> Save Order with COURIER_NOT_REQUIRED, NEVER call Trans Express or SMS
   if (
     !eligibility.eligible &&
     eligibility.courierStatus === 'COURIER_NOT_REQUIRED'
@@ -515,12 +970,14 @@ export async function processWooOrderWithCourier(
       id: stableOrderId,
       invoiceNumber,
       wcOrderId,
+      wcStatus: eligibility.paymentTruth.wcStatus,
+      refundedTotal: eligibility.paymentTruth.refundedTotal,
       channel: 'woocommerce',
       channelName: 'WooCommerce Store',
       paymentGateway,
       paymentGatewayName,
       customerName,
-      customerPhone,
+      customerPhone: phoneResolution.formattedPhone || customerPhone,
       deliveryAddress: deliveryAddress || eligibility.shippingMethodTitle || 'Store Pickup / Digital',
       city,
       items,
@@ -535,11 +992,11 @@ export async function processWooOrderWithCourier(
       profitStatus,
       hasUnregisteredItems,
       unregisteredItemsCount,
-      status: finalOrderStatus,
+      status: authoritativeOrderStatus,
       isPaid: eligibility.isPaid,
-      datePaid: rawOrderObj?.date_paid || rawOrderObj?.date_paid_gmt || null,
-      paymentStatus: eligibility.isPaid ? 'Paid' : eligibility.isCod ? 'COD' : 'Paid',
-      transactionId: rawOrderObj?.transaction_id || undefined,
+      datePaid: eligibility.paymentTruth.datePaid,
+      paymentStatus: eligibility.paymentTruth.paymentStatusLabel,
+      transactionId: eligibility.paymentTruth.transactionId || undefined,
       shippingMethod: eligibility.shippingMethod,
       shippingMethodTitle: eligibility.shippingMethodTitle,
       shippingInstanceId: eligibility.shippingInstanceId,
@@ -555,9 +1012,9 @@ export async function processWooOrderWithCourier(
       courierSkipReason: eligibility.reason || 'Courier Not Required',
       waybillBookingRef: bookingRef,
       smsConfirmationSent: false,
-      createdAt: existingOrder?.createdAt || rawOrderObj?.date_created || receivedAt,
+      createdAt: existingOrder?.createdAt || effectiveRaw?.date_created || receivedAt,
       updatedAt: receivedAt,
-      notes: `Live WooCommerce Order #${wcOrderId}. ${eligibility.reason}. ${rawOrderObj?.customer_note || ''}`.trim(),
+      notes: `Live WooCommerce Order #${wcOrderId}. ${eligibility.reason}. ${effectiveRaw?.customer_note || ''}`.trim(),
     };
 
     const excludedEvent: WebhookEvent = {
@@ -567,11 +1024,12 @@ export async function processWooOrderWithCourier(
       orderId: excludedOrder.id,
       invoiceNumber,
       customerName,
-      customerPhone,
+      customerPhone: excludedOrder.customerPhone,
       amount: computedTotal,
       status: 'success',
       skipReason: eligibility.reason,
       orderStatus: excludedOrder.status,
+      resolvedOrderStatus: excludedOrder.status,
       shippingMethod: eligibility.shippingMethod,
       shippingMethodTitle: eligibility.shippingMethodTitle,
       shippingInstanceId: eligibility.shippingInstanceId,
@@ -579,7 +1037,7 @@ export async function processWooOrderWithCourier(
       courierStatus: 'COURIER_NOT_REQUIRED',
       courierSkipReason: eligibility.reason,
       smsSent: false,
-      rawPayload: rawOrderObj,
+      rawPayload: effectiveRaw,
       receivedAt,
     };
 
@@ -587,7 +1045,12 @@ export async function processWooOrderWithCourier(
       await Promise.all([
         mongoConn.db.collection('orders').updateOne(
           { $or: [{ id: stableOrderId }, { invoiceNumber }] },
-          buildSafeMongoUpdate(excludedOrder, ['waybillError', 'waybillNumber', 'waybillId', 'transExpressTrackingNumber']),
+          buildSafeMongoUpdate(excludedOrder, [
+            'waybillError',
+            'waybillNumber',
+            'waybillId',
+            'transExpressTrackingNumber',
+          ]),
           { upsert: true }
         ),
         mongoConn.db.collection('webhook_events').updateOne(
@@ -597,6 +1060,16 @@ export async function processWooOrderWithCourier(
         ),
       ]).catch((err) => {
         console.warn('[WooCourierPipeline] Excluded order MongoDB write error:', err?.message || err);
+      });
+
+      await resolveHistoricalSkippedWebhookEvents({
+        mongoConn,
+        invoiceNumber,
+        orderId: excludedOrder.id,
+        orderStatus: excludedOrder.status,
+        courierStatus: 'COURIER_NOT_REQUIRED',
+        courierDecision: excludedOrder.courierDecision,
+        reason: eligibility.reason,
       });
     }
 
@@ -633,12 +1106,14 @@ export async function processWooOrderWithCourier(
       id: stableOrderId,
       invoiceNumber,
       wcOrderId,
+      wcStatus: eligibility.paymentTruth.wcStatus,
+      refundedTotal: eligibility.paymentTruth.refundedTotal,
       channel: 'woocommerce',
       channelName: 'WooCommerce Store',
       paymentGateway,
       paymentGatewayName,
       customerName,
-      customerPhone,
+      customerPhone: phoneResolution.formattedPhone || customerPhone,
       deliveryAddress,
       city,
       items,
@@ -653,11 +1128,11 @@ export async function processWooOrderWithCourier(
       profitStatus,
       hasUnregisteredItems,
       unregisteredItemsCount,
-      status: finalOrderStatus,
+      status: authoritativeOrderStatus,
       isPaid: eligibility.isPaid,
-      datePaid: rawOrderObj?.date_paid || rawOrderObj?.date_paid_gmt || null,
-      paymentStatus: eligibility.isPaid ? 'Paid' : eligibility.isCod ? 'COD' : 'Paid',
-      transactionId: rawOrderObj?.transaction_id || undefined,
+      datePaid: eligibility.paymentTruth.datePaid,
+      paymentStatus: eligibility.paymentTruth.paymentStatusLabel,
+      transactionId: eligibility.paymentTruth.transactionId || undefined,
       shippingMethod: eligibility.shippingMethod,
       shippingMethodTitle: eligibility.shippingMethodTitle,
       shippingInstanceId: eligibility.shippingInstanceId,
@@ -673,9 +1148,9 @@ export async function processWooOrderWithCourier(
       courierSkipReason: eligibility.reason,
       waybillBookingRef: bookingRef,
       smsConfirmationSent: false,
-      createdAt: existingOrder?.createdAt || rawOrderObj?.date_created || receivedAt,
+      createdAt: existingOrder?.createdAt || effectiveRaw?.date_created || receivedAt,
       updatedAt: receivedAt,
-      notes: `Live WooCommerce Order #${wcOrderId}. [MANUAL REVIEW REQUIRED] ${eligibility.reason} ${rawOrderObj?.customer_note || ''}`.trim(),
+      notes: `Live WooCommerce Order #${wcOrderId}. [MANUAL REVIEW REQUIRED] ${eligibility.reason} ${effectiveRaw?.customer_note || ''}`.trim(),
     };
 
     const manualReviewEvent: WebhookEvent = {
@@ -685,11 +1160,12 @@ export async function processWooOrderWithCourier(
       orderId: manualReviewOrder.id,
       invoiceNumber,
       customerName,
-      customerPhone,
+      customerPhone: manualReviewOrder.customerPhone,
       amount: computedTotal,
       status: 'processing',
       skipReason: eligibility.reason,
       orderStatus: manualReviewOrder.status,
+      resolvedOrderStatus: manualReviewOrder.status,
       shippingMethod: eligibility.shippingMethod,
       shippingMethodTitle: eligibility.shippingMethodTitle,
       shippingInstanceId: eligibility.shippingInstanceId,
@@ -697,7 +1173,7 @@ export async function processWooOrderWithCourier(
       courierStatus: 'MANUAL_REVIEW',
       courierSkipReason: eligibility.reason,
       smsSent: false,
-      rawPayload: rawOrderObj,
+      rawPayload: effectiveRaw,
       receivedAt,
     };
 
@@ -705,7 +1181,12 @@ export async function processWooOrderWithCourier(
       await Promise.all([
         mongoConn.db.collection('orders').updateOne(
           { $or: [{ id: stableOrderId }, { invoiceNumber }] },
-          buildSafeMongoUpdate(manualReviewOrder, ['waybillError', 'waybillNumber', 'waybillId', 'transExpressTrackingNumber']),
+          buildSafeMongoUpdate(manualReviewOrder, [
+            'waybillError',
+            'waybillNumber',
+            'waybillId',
+            'transExpressTrackingNumber',
+          ]),
           { upsert: true }
         ),
         mongoConn.db.collection('webhook_events').updateOne(
@@ -761,12 +1242,14 @@ export async function processWooOrderWithCourier(
       id: stableOrderId,
       invoiceNumber,
       wcOrderId,
+      wcStatus: eligibility.paymentTruth.wcStatus,
+      refundedTotal: eligibility.paymentTruth.refundedTotal,
       channel: 'woocommerce',
       channelName: 'WooCommerce Store',
       paymentGateway,
       paymentGatewayName,
       customerName,
-      customerPhone,
+      customerPhone: phoneResolution.formattedPhone || customerPhone,
       deliveryAddress,
       city,
       items,
@@ -781,10 +1264,10 @@ export async function processWooOrderWithCourier(
       profitStatus,
       hasUnregisteredItems,
       unregisteredItemsCount,
-      status: finalOrderStatus,
+      status: authoritativeOrderStatus,
       isPaid: eligibility.isPaid,
-      datePaid: rawOrderObj?.date_paid || rawOrderObj?.date_paid_gmt || null,
-      paymentStatus: eligibility.isPaid ? 'Paid' : eligibility.isCod ? 'COD' : 'Paid',
+      datePaid: eligibility.paymentTruth.datePaid,
+      paymentStatus: eligibility.paymentTruth.paymentStatusLabel,
       shippingMethod: eligibility.shippingMethod,
       shippingMethodTitle: eligibility.shippingMethodTitle,
       waybillGenerated: false,
@@ -793,7 +1276,7 @@ export async function processWooOrderWithCourier(
       waybillAttempts: Number(existingOrder?.waybillAttempts || 0) + 1,
       waybillLastAttemptAt: receivedAt,
       waybillBookingRef: bookingRef,
-      createdAt: existingOrder?.createdAt || rawOrderObj?.date_created || receivedAt,
+      createdAt: existingOrder?.createdAt || effectiveRaw?.date_created || receivedAt,
       updatedAt: receivedAt,
     };
 
@@ -814,13 +1297,13 @@ export async function processWooOrderWithCourier(
       orderId: invalidOrder.id,
       invoiceNumber,
       customerName,
-      customerPhone,
+      customerPhone: invalidOrder.customerPhone,
       amount: computedTotal,
       status: 'failed',
       orderStatus: invalidOrder.status,
       waybillError: invalidOrder.waybillError,
       courierStatus: 'FAILED',
-      rawPayload: rawOrderObj,
+      rawPayload: effectiveRaw,
       receivedAt,
       errorMessage: invalidOrder.waybillError,
     };
@@ -923,12 +1406,22 @@ export async function processWooOrderWithCourier(
   }
 
   try {
-    // Prepare physical items description (if order has mixed physical + gift card, list physical items first)
-    const physicalLineItems = lineItemsRaw.filter((li) => !isGiftOrNonPhysicalItem(li));
-    const descriptionSource = physicalLineItems.length > 0 ? physicalLineItems : lineItemsRaw;
+    // Mixed physical + digital eGift card handling:
+    // Ship physical items ONLY; exclude eGift/virtual items from Trans Express payload & manifest.
+    const physicalLineItems = lineItemsRaw.filter((li) => {
+      const sku = String(li?.sku || '').trim();
+      const matchedProd = catalog.find(
+        (p) =>
+          (sku && p.sku.toLowerCase() === sku.toLowerCase()) ||
+          p.name.toLowerCase() === String(li?.name || '').toLowerCase()
+      );
+      return !isGiftOrNonPhysicalItem(li, matchedProd);
+    });
     const orderDescription =
-      descriptionSource.length > 0
-        ? descriptionSource.map((i: any) => `${i.name || 'Item'} (x${i.quantity || 1})`).join(', ')
+      physicalLineItems.length > 0
+        ? physicalLineItems.map((i: any) => `${i.name || 'Item'} (x${i.quantity || 1})`).join(', ')
+        : physicalItemsForManifest.length > 0
+        ? physicalItemsForManifest.map((i) => `${i.name} (x${i.quantity})`).join(', ')
         : items.map((i) => `${i.name} (x${i.quantity})`).join(', ');
 
     const attemptNumber = Number(existingOrder?.waybillAttempts || 0) + 1;
@@ -950,8 +1443,8 @@ export async function processWooOrderWithCourier(
       description: orderDescription,
       codAmount: eligibility.codAmount,
       weightKg: eligibility.weightKg,
-      explicitCityId: Number(shipping.city_id || billing.city_id || rawOrderObj?.city_id) || undefined,
-      note: `${rawOrderObj?.customer_note ? `${rawOrderObj.customer_note} | ` : ''}Ref: ${bookingRef}`,
+      explicitCityId: Number(shipping.city_id || billing.city_id || effectiveRaw?.city_id) || undefined,
+      note: `${effectiveRaw?.customer_note ? `${effectiveRaw.customer_note} | ` : ''}Ref: ${bookingRef}`,
       overrideConfig: apiConfig,
       endpointOverrideUrl: devEndpointOverride,
     });
@@ -963,11 +1456,16 @@ export async function processWooOrderWithCourier(
         { hour: '2-digit', minute: '2-digit' }
       )}`;
       const resolvedPhoneForDisplay =
-        resolveCustomerSmsPhone({
-          billingPhone: billing.phone,
-          shippingPhone: shipping.phone,
-          fallbackPhone: customerPhone,
-        }).formattedPhone || normalizeTransExpressPhone(customerPhone) || customerPhone;
+        phoneResolution.formattedPhone || normalizeTransExpressPhone(customerPhone) || customerPhone;
+
+      const labelUrlFromResponse =
+        teResult.responseSummary?.data?.label_url ||
+        teResult.responseSummary?.data?.waybill_pdf_url ||
+        teResult.responseSummary?.data?.pdf_url ||
+        teResult.responseSummary?.label_url ||
+        teResult.responseSummary?.waybill_pdf_url ||
+        teResult.responseSummary?.pdf_url ||
+        undefined;
 
       realWaybill = {
         id: teResult.waybillId || teResult.trackingNumber,
@@ -989,6 +1487,9 @@ export async function processWooOrderWithCourier(
         attemptCount: attemptNumber,
         smsStatus: 'PENDING',
         smsRecipient: resolvedPhoneForDisplay,
+        labelUrl: labelUrlFromResponse ? String(labelUrlFromResponse) : undefined,
+        labelSource: labelUrlFromResponse ? 'provider_api' : 'internal_dispatch_document',
+        itemsManifest: physicalItemsForManifest,
       };
     }
 
@@ -998,17 +1499,15 @@ export async function processWooOrderWithCourier(
       ? 'INDETERMINATE_TIMEOUT'
       : 'FAILED';
 
-    const phoneResolution = resolveCustomerSmsPhone({
-      billingPhone: billing.phone,
-      shippingPhone: shipping.phone,
-      fallbackPhone: customerPhone,
-    });
+    const shouldDeductInventoryNow = Boolean(!existingOrder?.inventoryDeducted);
 
     const newOrder: Order = {
       ...(existingOrder || {}),
       id: stableOrderId,
       invoiceNumber,
       wcOrderId,
+      wcStatus: eligibility.paymentTruth.wcStatus,
+      refundedTotal: eligibility.paymentTruth.refundedTotal,
       channel: 'woocommerce',
       channelName: 'WooCommerce Store',
       paymentGateway,
@@ -1029,18 +1528,18 @@ export async function processWooOrderWithCourier(
       profitStatus,
       hasUnregisteredItems,
       unregisteredItemsCount,
-      status: finalOrderStatus,
+      status: authoritativeOrderStatus,
       isPaid: eligibility.isPaid,
-      datePaid: rawOrderObj?.date_paid || rawOrderObj?.date_paid_gmt || null,
-      paymentStatus: eligibility.isPaid ? 'Paid' : eligibility.isCod ? 'COD' : 'Paid',
-      transactionId: rawOrderObj?.transaction_id || existingOrder?.transactionId,
+      datePaid: eligibility.paymentTruth.datePaid,
+      paymentStatus: eligibility.paymentTruth.paymentStatusLabel,
+      transactionId: eligibility.paymentTruth.transactionId || existingOrder?.transactionId,
       shippingMethod: eligibility.shippingMethod,
       shippingMethodTitle: eligibility.shippingMethodTitle,
       shippingInstanceId: eligibility.shippingInstanceId,
       courierDecision: eligibility.decision,
       courierDecisionReason: eligibility.reason,
       courierCodAmount: eligibility.codAmount,
-      createdAt: existingOrder?.createdAt || rawOrderObj?.date_created || receivedAt,
+      createdAt: existingOrder?.createdAt || effectiveRaw?.date_created || receivedAt,
       updatedAt: receivedAt,
       waybillGenerated: Boolean(realWaybill),
       waybillNumber: realWaybill?.trackingNumber,
@@ -1054,6 +1553,7 @@ export async function processWooOrderWithCourier(
       waybillBookingRef: bookingRef,
       waybillLastRequestRef: teResult.redactedRequestRef,
       transExpressResponse: teResult.responseSummary,
+      inventoryDeducted: existingOrder?.inventoryDeducted || shouldDeductInventoryNow,
       smsConfirmationSent: Boolean(existingOrder?.smsConfirmationSent),
       smsStatus: realWaybill ? existingOrder?.smsStatus || 'PENDING' : existingOrder?.smsStatus,
       smsRecipient: phoneResolution.formattedPhone || existingOrder?.smsRecipient,
@@ -1061,7 +1561,7 @@ export async function processWooOrderWithCourier(
         realWaybill
           ? ` [Trans Express Waybill: ${realWaybill.trackingNumber}]`
           : ` [Trans Express Courier Error: ${teResult.errorMessage}]`
-      } ${rawOrderObj?.customer_note || ''}`.trim(),
+      } ${effectiveRaw?.customer_note || ''}`.trim(),
     };
 
     // Persist Order & Waybill to MongoDB Atlas FIRST before triggering Customer Tracking SMS
@@ -1087,15 +1587,20 @@ export async function processWooOrderWithCourier(
         if (realWaybill) {
           mongoOps.push(
             db.collection('waybills').updateOne(
-              { $or: [{ id: realWaybill.id }, { trackingNumber: realWaybill.trackingNumber }, { bookingRef }] },
+              {
+                $or: [
+                  { id: realWaybill.id },
+                  { trackingNumber: realWaybill.trackingNumber },
+                  { bookingRef },
+                ],
+              },
               buildSafeMongoUpdate(realWaybill),
               { upsert: true }
             )
           );
         }
 
-        // Only upsert customer / deduct stock once per order
-        if (!existingOrder) {
+        if (shouldDeductInventoryNow) {
           const normPhone = formatSriLankanPhone(customerPhone);
           if (normPhone) {
             mongoOps.push(
@@ -1118,7 +1623,9 @@ export async function processWooOrderWithCourier(
 
           if (Array.isArray(newOrder.items)) {
             for (const item of newOrder.items) {
-              if (!item.sku || !item.isRegistered || item.costPrice <= 0) continue;
+              if (item.isDigitalGift || !item.sku || !item.isRegistered || item.costPrice <= 0) {
+                continue;
+              }
               const existingProduct = await db.collection('products').findOne({
                 $or: [
                   { sku: item.sku },
@@ -1198,6 +1705,23 @@ export async function processWooOrderWithCourier(
       realWaybill.smsNotificationKey = smsResult.notificationKey;
     }
 
+    if (realWaybill) {
+      await resolveHistoricalSkippedWebhookEvents({
+        mongoConn,
+        invoiceNumber: newOrder.invoiceNumber,
+        orderId: newOrder.id,
+        orderStatus: newOrder.status,
+        courierStatus: 'BOOKED',
+        courierDecision: newOrder.courierDecision,
+        waybillId: realWaybill.id,
+        waybillNumber: realWaybill.trackingNumber,
+        smsSent,
+        smsStatus,
+        smsRecipient,
+        smsCampaignId,
+      });
+    }
+
     const webhookEvent: WebhookEvent = {
       id: `evt-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
       source,
@@ -1209,6 +1733,7 @@ export async function processWooOrderWithCourier(
       amount: newOrder.grossTotal,
       status: realWaybill ? 'success' : 'failed',
       orderStatus: newOrder.status,
+      resolvedOrderStatus: newOrder.status,
       shippingMethod: eligibility.shippingMethod,
       shippingMethodTitle: eligibility.shippingMethodTitle,
       shippingInstanceId: eligibility.shippingInstanceId,
@@ -1225,7 +1750,7 @@ export async function processWooOrderWithCourier(
       smsMessageId: smsCampaignId || undefined,
       smsError,
       smsGateway: 'SMSlenz',
-      rawPayload: rawOrderObj,
+      rawPayload: effectiveRaw,
       receivedAt,
       errorMessage: teResult.errorMessage,
     };
@@ -1234,7 +1759,7 @@ export async function processWooOrderWithCourier(
       await Promise.all([
         mongoConn.db.collection('webhook_events').updateOne(
           { id: webhookEvent.id },
-          { $set: webhookEvent },
+          buildSafeMongoUpdate(webhookEvent),
           { upsert: true }
         ),
         mongoConn.db.collection('webhook_logs').insertOne({

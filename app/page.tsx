@@ -1437,6 +1437,7 @@ export default function WowtekProApp() {
                 onTriggerTestOrder={handleTriggerTestOrder}
                 onDeleteWaybill={handleDeleteWaybill}
                 onOrderStatusSync={handleSyncOrderStatus}
+                onReconcileRefresh={() => syncServerData(true)}
                 onRetryWaybill={handleRetryWaybill}
                 onResendTrackingSms={handleResendTrackingSms}
               />

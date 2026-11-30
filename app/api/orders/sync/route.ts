@@ -2,62 +2,70 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getOrders, getApiConfig } from '@/lib/db';
 import { readServerApiConfigFromMongo } from '@/lib/transExpress';
 import { processWooOrderWithCourier } from '@/lib/wooCourierPipeline';
+import {
+  fetchRecentWooOrders,
+  resolveWooRestCredentials,
+} from '@/lib/wooPaymentSync';
 
 export const dynamic = 'force-dynamic';
 
 /**
  * GET /api/orders/sync
- * Polls the connected WooCommerce store for recent processing orders
+ * Polls the connected WooCommerce store for all recent orders (processing, completed, pending, on-hold, cancelled, failed, refunded)
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
   const mongoApiConfig = await readServerApiConfigFromMongo();
   const config = { ...(await getApiConfig()), ...(mongoApiConfig || {}) };
   const existingOrders = await getOrders();
 
-  const wcUrl = (process.env.WC_URL || config.woocommerceUrl || '').trim();
-  const wcKey = (process.env.WC_CONSUMER_KEY || config.woocommerceConsumerKey || '').trim();
-  const wcSecret = (process.env.WC_CONSUMER_SECRET || config.woocommerceConsumerSecret || '').trim();
+  const devWooOverride =
+    process.env.NODE_ENV !== 'production'
+      ? req.headers.get('x-wowtek-test-woo-url') || undefined
+      : undefined;
+  const devCourierOverride =
+    process.env.NODE_ENV !== 'production'
+      ? req.headers.get('x-wowtek-test-courier-url') || undefined
+      : undefined;
+  const devSmsOverride =
+    process.env.NODE_ENV !== 'production'
+      ? req.headers.get('x-wowtek-test-sms-url') || undefined
+      : undefined;
 
-  if (wcUrl && wcKey && wcSecret) {
+  const creds = resolveWooRestCredentials(config, devWooOverride);
+
+  if (creds.configured) {
     try {
-      const baseUrl = wcUrl.replace(/\/+$/, '');
-      const url = new URL(`${baseUrl}/wp-json/wc/v3/orders`);
-      url.searchParams.append('status', 'processing');
-      url.searchParams.append('per_page', '20');
-
-      const credentials = Buffer.from(`${wcKey}:${wcSecret}`).toString('base64');
-
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 8000);
-
-      const upstreamRes = await fetch(url.toString(), {
-        headers: {
-          Authorization: `Basic ${credentials}`,
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        signal: controller.signal,
+      const pollRes = await fetchRecentWooOrders({
+        statuses: ['any'],
+        perPage: 50,
+        maxPages: 2,
+        apiConfig: config,
+        overrideBaseUrl: devWooOverride,
       });
 
-      clearTimeout(timeoutId);
-
-      if (upstreamRes.ok) {
-        const liveOrders = await upstreamRes.json();
+      if (pollRes.ok) {
+        const liveOrders = pollRes.orders;
         const newlyImported: any[] = [];
         const excludedCount = { count: 0 };
         const deduplicatedCount = { count: 0 };
         const manualReviewCount = { count: 0 };
+        const syncedUnpaidOrTerminalCount = { count: 0 };
 
-        for (const wcOrder of Array.isArray(liveOrders) ? liveOrders : []) {
+        for (const wcOrder of liveOrders) {
           const res = await processWooOrderWithCourier({
             rawOrderObj: wcOrder,
             source: 'manual_sync',
             eventTopic: 'order.polled_from_api',
-            signatureReason: 'WooCommerce REST API Authenticated Poll',
+            signatureReason: 'WooCommerce REST API Authoritative Sync',
+            wooRestBaseOverride: devWooOverride,
+            endpointOverrideUrl: devCourierOverride,
+            smsEndpointOverrideUrl: devSmsOverride,
+            skipWooRestCheck: true,
           });
 
           if (
             res.action === 'booked' ||
+            res.action === 'recovered_existing_waybill' ||
             res.action === 'failed' ||
             res.action === 'excluded_not_required' ||
             res.action === 'manual_review'
@@ -67,16 +75,22 @@ export async function GET() {
             if (res.action === 'manual_review') manualReviewCount.count += 1;
           } else if (res.action === 'already_booked') {
             deduplicatedCount.count += 1;
+          } else if (
+            res.action === 'skipped_unpaid_or_status' ||
+            res.action === 'status_synced'
+          ) {
+            syncedUnpaidOrTerminalCount.count += 1;
           }
         }
 
         return NextResponse.json({
           success: true,
-          message: `Polled WooCommerce store successfully. ${newlyImported.length} processed (${deduplicatedCount.count} already booked, ${excludedCount.count} courier not required, ${manualReviewCount.count} manual review).`,
+          message: `Synced WooCommerce store (${liveOrders.length} orders checked). ${newlyImported.length} booked/classified (${deduplicatedCount.count} already booked, ${excludedCount.count} courier not required, ${manualReviewCount.count} manual review, ${syncedUnpaidOrTerminalCount.count} unpaid/terminal status synced).`,
           importedCount: newlyImported.length,
           deduplicatedCount: deduplicatedCount.count,
           excludedCount: excludedCount.count,
           manualReviewCount: manualReviewCount.count,
+          syncedUnpaidOrTerminalCount: syncedUnpaidOrTerminalCount.count,
           orders: newlyImported,
         });
       }
@@ -88,8 +102,9 @@ export async function GET() {
   return NextResponse.json({
     success: true,
     message: 'WooCommerce sync polling endpoint active.',
-    storeUrl: wcUrl || 'https://store.wowtek.lk',
-    status: 'polling_ready',
+    storeUrl: creds.wcUrl || 'not_configured',
+    wooRestConfigured: creds.configured,
+    status: creds.configured ? 'polling_ready' : 'awaiting_wc_rest_credentials',
     activeOrderCount: existingOrders.filter((o) => o.channel === 'woocommerce').length,
     timestamp: new Date().toISOString(),
   });

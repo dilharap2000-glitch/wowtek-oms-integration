@@ -181,3 +181,14 @@ export function verifyAdminBearerToken(req: NextRequest | Request): {
     return { authorized: false, error: 'Invalid administrator token payload.' };
   }
 }
+
+export async function resetAdminPasscode(): Promise<void> {
+  g._wowtekMemoryAdminHash = null;
+  const mongoConn = await connectToMongoDB().catch(() => null);
+  if (mongoConn) {
+    await mongoConn.db
+      .collection('settings')
+      .deleteOne({ id: 'admin_security' })
+      .catch(() => {});
+  }
+}

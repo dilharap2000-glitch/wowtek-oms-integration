@@ -15,6 +15,7 @@ import {
 } from '@/lib/serverStore';
 import { calculateCourierCodAmount } from '@/lib/deliveryClassifier';
 import { sendTransExpressTrackingSms } from '@/lib/trackingSms';
+import { extractUnparsedTransExpressTracking } from '@/lib/wooPaymentSync';
 import { Order, TransExpressWaybill } from '@/types';
 
 export const dynamic = 'force-dynamic';
@@ -104,6 +105,75 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    const unparsedTracking = extractUnparsedTransExpressTracking(orderDoc);
+    if (unparsedTracking) {
+      const recoveredWaybill: TransExpressWaybill = {
+        id: orderDoc.waybillId || unparsedTracking,
+        orderId: orderDoc.id,
+        wcOrderId: orderDoc.wcOrderId,
+        bookingRef: orderDoc.waybillBookingRef || `WT-TE-${orderDoc.invoiceNumber || orderDoc.id}`,
+        trackingNumber: unparsedTracking,
+        recipientName: orderDoc.customerName,
+        recipientPhone: normalizeTransExpressPhone(orderDoc.customerPhone) || orderDoc.customerPhone,
+        destination: `${orderDoc.deliveryAddress}, ${orderDoc.city}`,
+        district: orderDoc.city || 'Colombo',
+        codAmount: orderDoc.courierCodAmount ?? 0,
+        weightKg: 1.0,
+        status: 'Queued',
+        bookingDate: `${new Date().toLocaleDateString('en-GB')} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+        courierNotes: `Recovered Trans Express Waybill (${unparsedTracking}). Order #${orderDoc.wcOrderId || orderDoc.invoiceNumber}`,
+        labelPrinted: false,
+        attemptCount: Number(orderDoc.waybillAttempts || 1),
+        labelSource: 'internal_dispatch_document',
+        itemsManifest: (orderDoc.items || [])
+          .filter((i: any) => !i.isDigitalGift)
+          .map((i: any) => ({
+            sku: i.sku,
+            name: i.name,
+            quantity: i.quantity,
+            unitPrice: i.unitPrice,
+          })),
+      };
+
+      const recoveredOrder: Order = {
+        ...orderDoc,
+        waybillGenerated: true,
+        waybillNumber: unparsedTracking,
+        waybillId: recoveredWaybill.id,
+        transExpressTrackingNumber: unparsedTracking,
+        waybillError: undefined,
+        courierStatus: 'BOOKED',
+        updatedAt: new Date().toISOString(),
+      };
+
+      if (mongoConn) {
+        const { _id, waybillError: _ignored, courierSkipReason: _skip, ...setFields } = recoveredOrder as any;
+        await mongoConn.db.collection('orders').updateOne(
+          { id: recoveredOrder.id },
+          { $set: setFields, $unset: { waybillError: '', courierSkipReason: '' } }
+        );
+        await mongoConn.db.collection('waybills').updateOne(
+          { $or: [{ id: recoveredWaybill.id }, { trackingNumber: unparsedTracking }] },
+          { $set: recoveredWaybill },
+          { upsert: true }
+        );
+      }
+
+      saveServerOrder(recoveredOrder);
+      await saveOrder(recoveredOrder);
+      saveServerWaybill(recoveredWaybill);
+      await saveWaybill(recoveredWaybill);
+
+      return NextResponse.json({
+        ok: true,
+        alreadyBooked: true,
+        recovered: true,
+        message: `Recovered existing Trans Express waybill ${unparsedTracking} without re-booking.`,
+        order: recoveredOrder,
+        waybill: recoveredWaybill,
+      });
+    }
+
     // Check if an original rawPayload exists in webhook_events for full eligibility re-evaluation
     let rawPayload: any = null;
     if (mongoConn) {
@@ -180,7 +250,8 @@ export async function POST(req: NextRequest) {
       existingBalanceDue: orderDoc.balanceDue,
     });
 
-    const totalWeight = (orderDoc.items || []).reduce(
+    const physicalItems = (orderDoc.items || []).filter((i: any) => !i.isDigitalGift);
+    const totalWeight = (physicalItems.length > 0 ? physicalItems : orderDoc.items || []).reduce(
       (sum: number, it: any) => sum + 0.5 * (Number(it.quantity) || 1),
       0
     );
@@ -193,7 +264,7 @@ export async function POST(req: NextRequest) {
       city: orderDoc.city || 'Colombo',
       phone: orderDoc.customerPhone || '',
       description:
-        (orderDoc.items || [])
+        (physicalItems.length > 0 ? physicalItems : orderDoc.items || [])
           .map((i: any) => `${i.name || 'Item'} (x${i.quantity || 1})`)
           .join(', ') || 'WOWTEK Order',
       codAmount: codInfo.codAmount,

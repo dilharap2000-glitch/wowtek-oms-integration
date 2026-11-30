@@ -123,10 +123,23 @@ export const ThermalWaybillModal: React.FC<ThermalWaybillModalProps> = ({
   // Package weight
   const packageWeight = resolvedWaybill?.weightKg || 1.0;
 
-  // Items list
+  // Parcel contents: strictly exclude digital / eGift items from courier parcel manifest
+  const allOrderItems = Array.isArray(resolvedOrder?.items) ? resolvedOrder.items : [];
+  const omittedGiftCount = allOrderItems.filter((it) => it.isDigitalGift).length;
+  const physicalOrderItems = allOrderItems.filter((it) => !it.isDigitalGift);
+
   const items =
-    resolvedOrder?.items && resolvedOrder.items.length > 0
-      ? resolvedOrder.items
+    Array.isArray(resolvedWaybill?.itemsManifest) && resolvedWaybill.itemsManifest.length > 0
+      ? resolvedWaybill.itemsManifest.map((m) => ({
+          sku: m.sku || 'WT-PKG',
+          barcode: trackingNumber,
+          name: m.name,
+          quantity: m.quantity,
+          unitPrice: m.unitPrice,
+          costPrice: 0,
+        }))
+      : physicalOrderItems.length > 0
+      ? physicalOrderItems
       : [
           {
             sku: 'WT-PKG-01',
@@ -159,9 +172,28 @@ export const ThermalWaybillModal: React.FC<ThermalWaybillModalProps> = ({
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleDownloadHtml = () => {
+  const handleDownloadWaybill = async (format: '4x6' | 'a4') => {
     setDownloading(true);
     try {
+      const lookupId = encodeURIComponent(
+        resolvedWaybill?.trackingNumber || resolvedWaybill?.id || resolvedOrder?.id || trackingNumber
+      );
+      const url = `/api/waybills/label?id=${lookupId}&format=${format}&download=1`;
+      const res = await fetch(url);
+      if (res.ok) {
+        const blob = await res.blob();
+        const objectUrl = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = objectUrl;
+        const ext = (res.headers.get('content-type') || '').includes('pdf') ? 'pdf' : 'html';
+        link.download = `WOWTEK-Waybill-${trackingNumber}-${format}.${ext}`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(objectUrl);
+        return;
+      }
+      // Fallback HTML export if API lookup is unavailable
       const itemsRowsHtml = items
         .map(
           (it, idx) => `
@@ -473,14 +505,14 @@ export const ThermalWaybillModal: React.FC<ThermalWaybillModalProps> = ({
 </html>`;
 
       const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
+      const fallbackUrl = URL.createObjectURL(blob);
       const link = document.createElement('a');
-      link.href = url;
-      link.download = `WOWTEK-Waybill-${trackingNumber}.html`;
+      link.href = fallbackUrl;
+      link.download = `WOWTEK-Waybill-${trackingNumber}-${format}.html`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-      URL.revokeObjectURL(url);
+      URL.revokeObjectURL(fallbackUrl);
     } catch (err) {
       console.error('Failed to export waybill HTML:', err);
     } finally {
@@ -554,12 +586,12 @@ export const ThermalWaybillModal: React.FC<ThermalWaybillModalProps> = ({
                 </span>
               </div>
               <p className="text-[11px] text-[var(--text-secondary)] mt-0.5 font-mono">
-                Tracking: <span className="text-[var(--text-primary)] font-bold">{trackingNumber}</span> · Trans Express
+                Tracking: <span className="text-[var(--text-primary)] font-bold">{trackingNumber}</span> · WOWTEK Internal Dispatch Label
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             {/* Zoom / Scale Toggle */}
             <button
               onClick={() => setZoomLevel((prev) => (prev === 'fit' ? '100%' : 'fit'))}
@@ -589,15 +621,26 @@ export const ThermalWaybillModal: React.FC<ThermalWaybillModalProps> = ({
               <span className="hidden sm:inline">{copied ? 'Copied' : 'Copy TE#'}</span>
             </button>
 
-            {/* Download HTML */}
+            {/* Download 4x6 Waybill */}
             <button
-              onClick={handleDownloadHtml}
+              onClick={() => handleDownloadWaybill('4x6')}
               disabled={downloading}
               className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-app)] text-xs font-medium transition-colors flex items-center gap-1"
-              title="Download 4x6 Label HTML"
+              title="Download 4x6 Dispatch Waybill"
             >
               <Download className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">HTML</span>
+              <span className="hidden sm:inline">4x6</span>
+            </button>
+
+            {/* Download A4 Waybill */}
+            <button
+              onClick={() => handleDownloadWaybill('a4')}
+              disabled={downloading}
+              className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-app)] text-xs font-medium transition-colors flex items-center gap-1"
+              title="Download A4 Dispatch Waybill"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">A4 Waybill</span>
             </button>
 
             {/* Print Primary Button */}
@@ -947,6 +990,22 @@ export const ThermalWaybillModal: React.FC<ThermalWaybillModalProps> = ({
                           }}
                         >
                           + {items.length - 4} additional items inside parcel
+                        </td>
+                      </tr>
+                    )}
+                    {omittedGiftCount > 0 && (
+                      <tr>
+                        <td
+                          colSpan={4}
+                          style={{
+                            fontSize: '6.5pt',
+                            padding: '3px 2px',
+                            textAlign: 'center',
+                            backgroundColor: '#fafafa',
+                            color: '#444',
+                          }}
+                        >
+                          ({omittedGiftCount} digital/eGift item(s) omitted from physical parcel)
                         </td>
                       </tr>
                     )}

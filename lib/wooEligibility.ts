@@ -5,10 +5,16 @@ import {
   DeliveryClassification,
   isCodPaymentMethod,
 } from '@/lib/deliveryClassifier';
+import {
+  determineWooPaymentTruth,
+  fetchAuthoritativeWooOrder,
+  WooPaymentTruth,
+} from '@/lib/wooPaymentSync';
 
 export type EligibilitySkipCategory =
   | 'ORDER_STATUS_NOT_PROCESSING'
   | 'UNPAID_OR_PENDING_PAYMENT'
+  | 'CANCELLED_OR_REFUNDED'
   | 'STORE_PICKUP'
   | 'GIFT_PRODUCT'
   | 'UNKNOWN_SHIPPING_METHOD'
@@ -16,7 +22,12 @@ export type EligibilitySkipCategory =
 
 export interface WooEligibilityResult {
   eligible: boolean;
-  courierStatus: 'ELIGIBLE' | 'COURIER_NOT_REQUIRED' | 'MANUAL_REVIEW' | 'FAILED';
+  courierStatus:
+    | 'ELIGIBLE'
+    | 'COURIER_NOT_REQUIRED'
+    | 'MANUAL_REVIEW'
+    | 'PENDING_PAYMENT'
+    | 'FAILED';
   decision: Order['courierDecision'];
   deliveryClassification: DeliveryClassification;
   skipCategory?: EligibilitySkipCategory;
@@ -35,10 +46,9 @@ export interface WooEligibilityResult {
   shippingMethodTitle: string;
   shippingMatchedRule: string;
   verifiedViaWooRest?: boolean;
+  paymentTruth: WooPaymentTruth;
+  effectiveRawOrderObj: any;
 }
-
-const KNOWN_PLACEHOLDER_WC_URLS = new Set(['https://store.wowtek.lk']);
-const KNOWN_PLACEHOLDER_WC_KEYS = new Set(['ck_7f99148d9a20078b671a5c68dfb9101']);
 
 function hasMetaFlag(metaList: any[], keyMatcher: RegExp, truthyValue?: boolean): boolean {
   if (!Array.isArray(metaList)) return false;
@@ -53,7 +63,7 @@ function hasMetaFlag(metaList: any[], keyMatcher: RegExp, truthyValue?: boolean)
 }
 
 /**
- * Classifies whether a WooCommerce line item is strictly non-physical / Gift Card / Digital Voucher.
+ * Classifies whether a WooCommerce line item is strictly non-physical / eGift Card / Digital Voucher.
  * Intentionally avoids false positives on physical hardware whose title includes "gift"
  * (e.g., "Gaming Mouse Gift Box Edition") unless virtual, downloadable, or explicitly a gift-card/voucher.
  */
@@ -61,6 +71,7 @@ export function isGiftOrNonPhysicalItem(li: any, matchedCatalogProduct?: Product
   if (!li || typeof li !== 'object') return false;
 
   if (
+    li.isDigitalGift === true ||
     li.virtual === true ||
     li.downloadable === true ||
     li.requires_shipping === false ||
@@ -77,7 +88,9 @@ export function isGiftOrNonPhysicalItem(li: any, matchedCatalogProduct?: Product
     productType === 'ywgc' ||
     productType === 'giftcard' ||
     productType === 'voucher' ||
-    productType === 'virtual'
+    productType === 'virtual' ||
+    productType === 'egift' ||
+    productType === 'e-gift'
   ) {
     return true;
   }
@@ -88,7 +101,7 @@ export function isGiftOrNonPhysicalItem(li: any, matchedCatalogProduct?: Product
       metaData,
       /^(_?ywgc|_?pw_gift_card|_?gift_card|_?is_gift_card|_?voucher|_?virtual|_?downloadable)/i
     ) ||
-    hasMetaFlag(metaData, /^(_?is_gift|gift_product|exclude_courier)$/i, true)
+    hasMetaFlag(metaData, /^(_?is_gift|gift_product|exclude_courier|is_digital_gift)$/i, true)
   ) {
     return true;
   }
@@ -118,10 +131,10 @@ export function isGiftOrNonPhysicalItem(li: any, matchedCatalogProduct?: Product
   const nameLower = String(li.name || '').toLowerCase();
   const skuLower = String(li.sku || '').toLowerCase();
   if (
-    /\b(gift\s*card|e-?gift|gift\s*voucher|digital\s*voucher|store\s*credit|voucher\s*code|free\s*gift\s*promo)\b/i.test(
+    /\b(gift\s*card|e-?gift(\s*card)?|gift\s*voucher|digital\s*voucher|store\s*credit|voucher\s*code|free\s*gift\s*promo)\b/i.test(
       nameLower
     ) ||
-    /^(gc-|giftcard|voucher)/i.test(skuLower)
+    /^(gc-|egift|e-gift|giftcard|voucher)/i.test(skuLower)
   ) {
     return true;
   }
@@ -151,69 +164,14 @@ export function isStorePickupOrder(
 }
 
 /**
- * Optional server-side verification against WooCommerce REST API.
- * Only rejects if remote WooCommerce explicitly reports non-processing status or needs_payment=true.
- */
-async function verifyOrderStatusViaWooRest(
-  wcOrderId: string | number,
-  apiConfig?: Partial<ApiIntegrationConfig> | null
-): Promise<{
-  checked: boolean;
-  isProcessing?: boolean;
-  needsPayment?: boolean;
-  error?: string;
-}> {
-  const wcUrl = (process.env.WC_URL || apiConfig?.woocommerceUrl || '').trim().replace(/\/+$/, '');
-  const wcKey = (process.env.WC_CONSUMER_KEY || apiConfig?.woocommerceConsumerKey || '').trim();
-  const wcSecret = (process.env.WC_CONSUMER_SECRET || apiConfig?.woocommerceConsumerSecret || '').trim();
-
-  if (
-    !wcUrl ||
-    !wcKey ||
-    !wcSecret ||
-    KNOWN_PLACEHOLDER_WC_URLS.has(wcUrl) ||
-    KNOWN_PLACEHOLDER_WC_KEYS.has(wcKey)
-  ) {
-    return { checked: false };
-  }
-
-  try {
-    const url = new URL(`${wcUrl}/wp-json/wc/v3/orders/${encodeURIComponent(String(wcOrderId))}`);
-    const auth = Buffer.from(`${wcKey}:${wcSecret}`).toString('base64');
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 6000);
-    const res = await fetch(url.toString(), {
-      headers: {
-        Authorization: `Basic ${auth}`,
-        Accept: 'application/json',
-      },
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-
-    if (!res.ok) {
-      return { checked: false, error: `WC REST HTTP ${res.status}` };
-    }
-    const remoteOrder = await res.json();
-    const remoteStatus = String(remoteOrder?.status || '').toLowerCase().trim();
-    return {
-      checked: true,
-      isProcessing: remoteStatus === 'processing',
-      needsPayment: remoteOrder?.needs_payment === true,
-    };
-  } catch (err: any) {
-    return { checked: false, error: err?.message };
-  }
-}
-
-/**
- * Simplified Delivery-Method-Based WooCommerce Courier Eligibility Evaluator:
- * - Payment method NEVER decides whether a courier waybill is created (COD, Mintpay, Payzy, OnePay, PayHere, Card, etc. all supported).
- * - Selected WooCommerce shipping method is the ONLY primary courier eligibility decision:
- *     - COURIER_DELIVERY -> create Trans Express waybill
- *     - STORE_PICKUP -> COURIER_NOT_REQUIRED (skip booking & SMS)
- *     - UNKNOWN_MANUAL_REVIEW -> MANUAL_REVIEW (import order, never auto-book)
- * - Payment method ONLY determines COD collection amount (0 for prepaid, remaining balance for COD).
+ * Delivery-Method-Based + Authoritative WooCommerce Status Evaluator:
+ * - Verifies authoritative order state from WooCommerce REST when configured (especially for
+ *   pending/on-hold webhooks or missing paid proof so delayed gateway callbacks or out-of-order
+ *   webhooks are never missed).
+ * - Payment method NEVER decides whether a courier waybill is created (COD, Mintpay, Payzy,
+ *   OnePay, PayHere, Card, etc. all supported when order is in 'processing' or 'completed' and not refunded).
+ * - Selected WooCommerce shipping method decides COURIER_DELIVERY vs STORE_PICKUP vs MANUAL_REVIEW.
+ * - Mixed Physical + eGift orders remain eligible for courier delivery of physical items ONLY.
  */
 export async function evaluateWooOrderCourierEligibility(params: {
   rawOrderObj: any;
@@ -221,6 +179,8 @@ export async function evaluateWooOrderCourierEligibility(params: {
   apiConfig?: Partial<ApiIntegrationConfig> | null;
   existingOrderDoc?: any;
   allowManualReviewOverride?: boolean;
+  wooRestBaseOverride?: string;
+  skipWooRestCheck?: boolean;
 }): Promise<WooEligibilityResult> {
   const {
     rawOrderObj,
@@ -228,134 +188,63 @@ export async function evaluateWooOrderCourierEligibility(params: {
     apiConfig,
     existingOrderDoc,
     allowManualReviewOverride = false,
+    wooRestBaseOverride,
+    skipWooRestCheck = false,
   } = params;
 
-  const wcStatus = String(rawOrderObj?.status || '').toLowerCase().trim();
-  const grossTotal = parseFloat(rawOrderObj?.total || 0) || 0;
-  const metaList = Array.isArray(rawOrderObj?.meta_data) ? rawOrderObj.meta_data : [];
+  let effectiveRawOrderObj = rawOrderObj;
+  let verifiedViaWooRest = false;
 
-  const delivery = classifyWooDeliveryMethod(rawOrderObj, apiConfig);
+  const initialTruth = determineWooPaymentTruth(effectiveRawOrderObj);
+
+  // Check authoritative WooCommerce REST state when:
+  // 1) Order arrives as pending/on-hold (maybe payment just finished milliseconds later / out-of-order webhook)
+  // 2) Order is processing without explicit paid proof (to double-check needs_payment / refunds)
+  const shouldQueryWooRest =
+    !skipWooRestCheck &&
+    Boolean(rawOrderObj?.id) &&
+    (initialTruth.wcStatus === 'pending' ||
+      initialTruth.wcStatus === 'on-hold' ||
+      (initialTruth.wcStatus === 'processing' && !initialTruth.isCod && !initialTruth.hasPayloadPaidProof));
+
+  if (shouldQueryWooRest) {
+    const remoteRes = await fetchAuthoritativeWooOrder({
+      wcOrderId: rawOrderObj.id,
+      apiConfig,
+      overrideBaseUrl: wooRestBaseOverride,
+    });
+    if (remoteRes.checked && remoteRes.order) {
+      verifiedViaWooRest = true;
+      effectiveRawOrderObj = {
+        ...rawOrderObj,
+        ...remoteRes.order,
+        shipping_lines:
+          Array.isArray(remoteRes.order.shipping_lines) && remoteRes.order.shipping_lines.length > 0
+            ? remoteRes.order.shipping_lines
+            : rawOrderObj?.shipping_lines,
+        line_items:
+          Array.isArray(remoteRes.order.line_items) && remoteRes.order.line_items.length > 0
+            ? remoteRes.order.line_items
+            : rawOrderObj?.line_items,
+      };
+    }
+  }
+
+  const paymentTruth = determineWooPaymentTruth(effectiveRawOrderObj);
+  const grossTotal = parseFloat(effectiveRawOrderObj?.total || '0') || 0;
+
+  const delivery = classifyWooDeliveryMethod(effectiveRawOrderObj, apiConfig);
   const codInfo = calculateCourierCodAmount({
-    rawOrderObj,
+    rawOrderObj: effectiveRawOrderObj,
     grossTotal,
     existingAdvancePaid: existingOrderDoc?.advancePaid,
     existingBalanceDue: existingOrderDoc?.balanceDue,
   });
 
-  // 1. Order Status Gate: ONLY 'processing' qualifies for automatic booking.
-  if (wcStatus !== 'processing') {
-    return {
-      eligible: false,
-      courierStatus: 'COURIER_NOT_REQUIRED',
-      decision: 'UNPAID_SKIPPED',
-      deliveryClassification: delivery.classification,
-      skipCategory: 'ORDER_STATUS_NOT_PROCESSING',
-      reason:
-        wcStatus === 'pending' || wcStatus === 'on-hold' || wcStatus === 'failed'
-          ? `Order status '${wcStatus || 'pending'}' is unpaid/not confirmed for shipping.`
-          : `Order status '${wcStatus || 'unknown'}' does not trigger automatic waybill booking (requires 'processing').`,
-      shouldImportOrder: false,
-      isPaid: false,
-      isCod: codInfo.isCod,
-      codAmount: 0,
-      advancePaid: 0,
-      codReason: codInfo.codReason,
-      weightKg: 1.0,
-      physicalItemsCount: 0,
-      giftItemsCount: 0,
-      shippingMethod: delivery.shippingMethodId,
-      shippingInstanceId: delivery.shippingInstanceId,
-      shippingMethodTitle: delivery.shippingMethodTitle,
-      shippingMatchedRule: delivery.matchedRule,
-    };
-  }
-
-  // 2. Explicit Unpaid Guard (never depends on gateway ID)
-  const explicitPaymentStatus = String(
-    rawOrderObj?.payment_status || rawOrderObj?.paymentStatus || ''
-  )
-    .toLowerCase()
-    .trim();
-
-  if (
-    rawOrderObj?.needs_payment === true ||
-    explicitPaymentStatus === 'unpaid' ||
-    explicitPaymentStatus === 'pending' ||
-    explicitPaymentStatus === 'failed'
-  ) {
-    return {
-      eligible: false,
-      courierStatus: 'COURIER_NOT_REQUIRED',
-      decision: 'UNPAID_SKIPPED',
-      deliveryClassification: delivery.classification,
-      skipCategory: 'UNPAID_OR_PENDING_PAYMENT',
-      reason: `Payment not completed (${explicitPaymentStatus || 'needs_payment=true'}). Courier booking skipped.`,
-      shouldImportOrder: false,
-      isPaid: false,
-      isCod: codInfo.isCod,
-      codAmount: 0,
-      advancePaid: 0,
-      codReason: codInfo.codReason,
-      weightKg: 1.0,
-      physicalItemsCount: 0,
-      giftItemsCount: 0,
-      shippingMethod: delivery.shippingMethodId,
-      shippingInstanceId: delivery.shippingInstanceId,
-      shippingMethodTitle: delivery.shippingMethodTitle,
-      shippingMatchedRule: delivery.matchedRule,
-    };
-  }
-
-  const hasPayloadPaidProof = Boolean(
-    rawOrderObj?.date_paid ||
-      rawOrderObj?.date_paid_gmt ||
-      rawOrderObj?.set_paid === true ||
-      rawOrderObj?.is_paid === true ||
-      (rawOrderObj?.transaction_id && String(rawOrderObj.transaction_id).trim().length > 0) ||
-      hasMetaFlag(metaList, /^(_paid_date|_date_paid|paid_at)$/i) ||
-      rawOrderObj?.needs_payment === false ||
-      explicitPaymentStatus === 'paid' ||
-      explicitPaymentStatus === 'completed'
-  );
-
-  let verifiedViaWooRest = false;
-  if (!codInfo.isCod && !hasPayloadPaidProof && rawOrderObj?.id) {
-    const remoteCheck = await verifyOrderStatusViaWooRest(rawOrderObj.id, apiConfig);
-    if (remoteCheck.checked) {
-      verifiedViaWooRest = true;
-      if (!remoteCheck.isProcessing || remoteCheck.needsPayment) {
-        return {
-          eligible: false,
-          courierStatus: 'COURIER_NOT_REQUIRED',
-          decision: 'UNPAID_SKIPPED',
-          deliveryClassification: delivery.classification,
-          skipCategory: 'UNPAID_OR_PENDING_PAYMENT',
-          reason:
-            'WooCommerce REST verification indicates order is no longer processing or still awaits payment.',
-          shouldImportOrder: false,
-          isPaid: false,
-          isCod: codInfo.isCod,
-          codAmount: 0,
-          advancePaid: 0,
-          codReason: codInfo.codReason,
-          weightKg: 1.0,
-          physicalItemsCount: 0,
-          giftItemsCount: 0,
-          shippingMethod: delivery.shippingMethodId,
-          shippingInstanceId: delivery.shippingInstanceId,
-          shippingMethodTitle: delivery.shippingMethodTitle,
-          shippingMatchedRule: delivery.matchedRule,
-          verifiedViaWooRest: true,
-        };
-      }
-    }
-  }
-
-  // Since order is in 'processing' and not marked unpaid, prepaid gateways are treated as paid.
-  const isPaid = !codInfo.isCod ? true : Boolean(hasPayloadPaidProof);
-
-  // Compute physical vs gift/non-physical items and total weight
-  const lineItems: any[] = Array.isArray(rawOrderObj?.line_items) ? rawOrderObj.line_items : [];
+  // Compute physical vs digital/eGift items and physical-only parcel weight
+  const lineItems: any[] = Array.isArray(effectiveRawOrderObj?.line_items)
+    ? effectiveRawOrderObj.line_items
+    : [];
   let giftItemsCount = 0;
   let physicalItemsCount = 0;
   let totalWeightKg = 0;
@@ -384,7 +273,42 @@ export async function evaluateWooOrderCourierEligibility(params: {
 
   const finalWeightKg = Number(Math.max(0.5, totalWeightKg || 1.0).toFixed(2));
 
-  // 3. Store Pickup / Local Pickup Exclusion -> COURIER_NOT_REQUIRED
+  // 1. Order Status / Payment Gate:
+  // Import & synchronize ALL statuses cleanly into OMS, but ONLY allow courier booking when
+  // status is 'processing' or 'completed' and payment is verified / valid COD (and not refunded).
+  if (!paymentTruth.shouldBookCourier) {
+    const isTerminalStatus =
+      paymentTruth.isFullyRefunded ||
+      paymentTruth.wcStatus === 'cancelled' ||
+      paymentTruth.wcStatus === 'failed';
+
+    return {
+      eligible: false,
+      courierStatus: isTerminalStatus ? 'COURIER_NOT_REQUIRED' : 'PENDING_PAYMENT',
+      decision: 'UNPAID_SKIPPED',
+      deliveryClassification: delivery.classification,
+      skipCategory: isTerminalStatus ? 'CANCELLED_OR_REFUNDED' : 'UNPAID_OR_PENDING_PAYMENT',
+      reason: paymentTruth.reason,
+      shouldImportOrder: true,
+      isPaid: paymentTruth.isPaid,
+      isCod: codInfo.isCod,
+      codAmount: 0,
+      advancePaid: codInfo.advancePaid,
+      codReason: codInfo.codReason,
+      weightKg: finalWeightKg,
+      physicalItemsCount,
+      giftItemsCount,
+      shippingMethod: delivery.shippingMethodId,
+      shippingInstanceId: delivery.shippingInstanceId,
+      shippingMethodTitle: delivery.shippingMethodTitle,
+      shippingMatchedRule: delivery.matchedRule,
+      verifiedViaWooRest,
+      paymentTruth,
+      effectiveRawOrderObj,
+    };
+  }
+
+  // 2. Store Pickup / Local Pickup Exclusion -> COURIER_NOT_REQUIRED
   if (delivery.classification === 'STORE_PICKUP') {
     return {
       eligible: false,
@@ -394,7 +318,7 @@ export async function evaluateWooOrderCourierEligibility(params: {
       skipCategory: 'STORE_PICKUP',
       reason: delivery.reason,
       shouldImportOrder: true,
-      isPaid,
+      isPaid: paymentTruth.isPaid,
       isCod: codInfo.isCod,
       codAmount: 0,
       advancePaid: codInfo.advancePaid,
@@ -407,12 +331,15 @@ export async function evaluateWooOrderCourierEligibility(params: {
       shippingMethodTitle: delivery.shippingMethodTitle,
       shippingMatchedRule: delivery.matchedRule,
       verifiedViaWooRest,
+      paymentTruth,
+      effectiveRawOrderObj,
     };
   }
 
-  // 4. Non-Physical / Gift-Only Exclusion -> COURIER_NOT_REQUIRED
+  // 3. Pure Non-Physical / eGift-Only Exclusion -> COURIER_NOT_REQUIRED
+  // NOTE: Mixed physical + eGift orders (physicalItemsCount > 0 && giftItemsCount > 0) DO NOT hit this branch!
   if (
-    rawOrderObj?.needs_shipping === false ||
+    effectiveRawOrderObj?.needs_shipping === false ||
     (lineItems.length > 0 && physicalItemsCount === 0 && giftItemsCount > 0)
   ) {
     return {
@@ -421,9 +348,9 @@ export async function evaluateWooOrderCourierEligibility(params: {
       decision: 'NON_PHYSICAL_GIFT',
       deliveryClassification: delivery.classification,
       skipCategory: 'GIFT_PRODUCT',
-      reason: 'Gift Product / Digital Order – Courier Not Required',
+      reason: 'Gift Card / Digital Order Only – Courier Not Required',
       shouldImportOrder: true,
-      isPaid,
+      isPaid: paymentTruth.isPaid,
       isCod: codInfo.isCod,
       codAmount: 0,
       advancePaid: codInfo.advancePaid,
@@ -436,10 +363,12 @@ export async function evaluateWooOrderCourierEligibility(params: {
       shippingMethodTitle: delivery.shippingMethodTitle,
       shippingMatchedRule: delivery.matchedRule,
       verifiedViaWooRest,
+      paymentTruth,
+      effectiveRawOrderObj,
     };
   }
 
-  // 5. Unknown Shipping Method Gate -> MANUAL_REVIEW (unless explicitly approved by admin)
+  // 4. Unknown Shipping Method Gate -> MANUAL_REVIEW (unless explicitly approved by admin)
   if (delivery.classification === 'UNKNOWN_MANUAL_REVIEW' && !allowManualReviewOverride) {
     return {
       eligible: false,
@@ -449,7 +378,7 @@ export async function evaluateWooOrderCourierEligibility(params: {
       skipCategory: 'UNKNOWN_SHIPPING_METHOD',
       reason: delivery.reason,
       shouldImportOrder: true,
-      isPaid,
+      isPaid: paymentTruth.isPaid,
       isCod: codInfo.isCod,
       codAmount: codInfo.codAmount,
       advancePaid: codInfo.advancePaid,
@@ -462,20 +391,22 @@ export async function evaluateWooOrderCourierEligibility(params: {
       shippingMethodTitle: delivery.shippingMethodTitle,
       shippingMatchedRule: delivery.matchedRule,
       verifiedViaWooRest,
+      paymentTruth,
+      effectiveRawOrderObj,
     };
   }
 
-  // 6. Required Delivery Details Gate
-  const billing = rawOrderObj?.billing || {};
-  const shipping = rawOrderObj?.shipping || {};
+  // 5. Required Delivery Details Gate
+  const billing = effectiveRawOrderObj?.billing || {};
+  const shipping = effectiveRawOrderObj?.shipping || {};
   const recipientName = `${shipping.first_name || billing.first_name || ''} ${
     shipping.last_name || billing.last_name || ''
   }`.trim();
   const recipientPhone = String(
-    billing.phone || shipping.phone || rawOrderObj?.customer_phone || ''
+    billing.phone || shipping.phone || effectiveRawOrderObj?.customer_phone || ''
   ).replace(/[^0-9]/g, '');
   const deliveryAddr = String(
-    shipping.address_1 || billing.address_1 || rawOrderObj?.shipping_address || ''
+    shipping.address_1 || billing.address_1 || effectiveRawOrderObj?.shipping_address || ''
   ).trim();
 
   if (!recipientName || recipientPhone.length < 9 || !deliveryAddr) {
@@ -489,7 +420,7 @@ export async function evaluateWooOrderCourierEligibility(params: {
         !recipientName ? 'name' : recipientPhone.length < 9 ? 'phone' : 'address'
       }).`,
       shouldImportOrder: true,
-      isPaid,
+      isPaid: paymentTruth.isPaid,
       isCod: codInfo.isCod,
       codAmount: codInfo.codAmount,
       advancePaid: codInfo.advancePaid,
@@ -502,19 +433,27 @@ export async function evaluateWooOrderCourierEligibility(params: {
       shippingMethodTitle: delivery.shippingMethodTitle,
       shippingMatchedRule: delivery.matchedRule,
       verifiedViaWooRest,
+      paymentTruth,
+      effectiveRawOrderObj,
     };
   }
+
+  const mixedNotice =
+    giftItemsCount > 0 && physicalItemsCount > 0
+      ? ` (Mixed order: shipping ${physicalItemsCount} physical item(s); ${giftItemsCount} digital/eGift item(s) excluded from parcel)`
+      : '';
 
   return {
     eligible: true,
     courierStatus: 'ELIGIBLE',
     decision: 'COURIER_DELIVERY',
     deliveryClassification: delivery.classification,
-    reason: allowManualReviewOverride
-      ? `Manual admin approval for courier booking (${delivery.shippingMethodTitle || delivery.shippingMethodId})`
-      : delivery.reason,
+    reason:
+      (allowManualReviewOverride
+        ? `Manual admin approval for courier booking (${delivery.shippingMethodTitle || delivery.shippingMethodId})`
+        : delivery.reason) + mixedNotice,
     shouldImportOrder: true,
-    isPaid,
+    isPaid: paymentTruth.isPaid,
     isCod: codInfo.isCod,
     codAmount: codInfo.codAmount,
     advancePaid: codInfo.advancePaid,
@@ -527,6 +466,8 @@ export async function evaluateWooOrderCourierEligibility(params: {
     shippingMethodTitle: delivery.shippingMethodTitle,
     shippingMatchedRule: delivery.matchedRule,
     verifiedViaWooRest,
+    paymentTruth,
+    effectiveRawOrderObj,
   };
 }
 
