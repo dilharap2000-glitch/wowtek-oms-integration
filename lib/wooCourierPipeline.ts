@@ -25,6 +25,10 @@ import {
   isGiftOrNonPhysicalItem,
 } from '@/lib/wooEligibility';
 import {
+  resolveCustomerSmsPhone,
+  sendTransExpressTrackingSms,
+} from '@/lib/trackingSms';
+import {
   ApiIntegrationConfig,
   Order,
   OrderItem,
@@ -36,7 +40,6 @@ import {
 } from '@/types';
 
 const inFlightBookingLocks = new Set<string>();
-const KNOWN_FAKE_SMS_KEY = 'smslenz_live_token_77192';
 
 export interface ProcessWooOrderOptions {
   rawOrderObj: any;
@@ -44,21 +47,56 @@ export interface ProcessWooOrderOptions {
   eventTopic: string;
   signatureReason?: string;
   isManualRetry?: boolean;
+  allowManualReviewOverride?: boolean;
   existingOrderDoc?: any;
+  endpointOverrideUrl?: string;
+  smsEndpointOverrideUrl?: string;
 }
 
 export interface ProcessWooOrderResult {
-  action: 'skipped_unpaid_or_status' | 'excluded_not_required' | 'already_booked' | 'booked' | 'failed';
+  action:
+    | 'skipped_unpaid_or_status'
+    | 'excluded_not_required'
+    | 'manual_review'
+    | 'already_booked'
+    | 'booked'
+    | 'failed';
   reason?: string;
   order?: Order;
   waybill?: TransExpressWaybill | null;
   webhookEvent?: WebhookEvent;
   smsSent: boolean;
+  smsStatus?: 'PENDING' | 'SENT' | 'FAILED';
   smsRecipient: string;
   smsMessageId?: string;
+  smsCampaignId?: string;
+  smsError?: string;
+  smsDuplicatePrevented?: boolean;
   atlasConnected: boolean;
   mongoDbName: string;
   endpointUsed?: string;
+}
+
+function buildSafeMongoUpdate(
+  doc: Record<string, any>,
+  unsetKeys: string[] = []
+): { $set: Record<string, any>; $unset?: Record<string, string> } {
+  const unsetSet = new Set(unsetKeys);
+  const setObj: Record<string, any> = {};
+  for (const [k, v] of Object.entries(doc || {})) {
+    if (k === '_id') continue;
+    if (unsetSet.has(k)) continue;
+    if (v === undefined) continue;
+    setObj[k] = v;
+  }
+  if (unsetSet.size === 0) {
+    return { $set: setObj };
+  }
+  const unsetObj: Record<string, string> = {};
+  for (const k of unsetSet) {
+    unsetObj[k] = '';
+  }
+  return { $set: setObj, $unset: unsetObj };
 }
 
 export async function processWooOrderWithCourier(
@@ -139,11 +177,13 @@ export async function processWooOrderWithCourier(
     console.warn('[WooCourierPipeline] MongoDB pre-check error:', err?.message || err);
   }
 
-  // Evaluate strict WooCommerce eligibility & paid status
+  // Evaluate simplified delivery-method-based WooCommerce courier eligibility
   const eligibility = await evaluateWooOrderCourierEligibility({
     rawOrderObj,
     catalog,
     apiConfig,
+    existingOrderDoc: existingOrder,
+    allowManualReviewOverride: opts.allowManualReviewOverride,
   });
 
   const billing = rawOrderObj?.billing || {};
@@ -309,6 +349,14 @@ export async function processWooOrderWithCourier(
     paymentGateway = 'mintpay';
     paymentGatewayName = 'Mintpay (Pay in 3)';
     gatewayFeePercent = 12.0;
+  } else if (rawPayment.includes('onepay')) {
+    paymentGateway = 'onepay';
+    paymentGatewayName = 'OnePay Sri Lanka';
+    gatewayFeePercent = 3.0;
+  } else if (rawPayment.includes('payhere')) {
+    paymentGateway = 'payhere';
+    paymentGatewayName = 'PayHere Online Gateway';
+    gatewayFeePercent = 3.0;
   }
 
   const gatewayFeeAmount = Math.round((computedTotal * gatewayFeePercent) / 100);
@@ -377,6 +425,10 @@ export async function processWooOrderWithCourier(
       transactionId: rawOrderObj?.transaction_id || existingOrder?.transactionId,
       shippingMethod: eligibility.shippingMethod,
       shippingMethodTitle: eligibility.shippingMethodTitle,
+      shippingInstanceId: eligibility.shippingInstanceId,
+      courierDecision: eligibility.decision,
+      courierDecisionReason: eligibility.reason,
+      courierCodAmount: eligibility.codAmount,
       waybillGenerated: true,
       waybillNumber: preservedTracking,
       waybillId: preservedWaybillId,
@@ -396,7 +448,7 @@ export async function processWooOrderWithCourier(
     if (mongoConn) {
       await mongoConn.db.collection('orders').updateOne(
         { $or: [{ id: stableOrderId }, { invoiceNumber }] },
-        { $set: updatedOrder, $unset: { waybillError: '', courierSkipReason: '' } },
+        buildSafeMongoUpdate(updatedOrder, ['waybillError', 'courierSkipReason']),
         { upsert: true }
       );
     }
@@ -414,9 +466,17 @@ export async function processWooOrderWithCourier(
       amount: computedTotal,
       status: 'success',
       orderStatus: updatedOrder.status,
+      shippingMethod: eligibility.shippingMethod,
+      shippingMethodTitle: eligibility.shippingMethodTitle,
+      shippingInstanceId: eligibility.shippingInstanceId,
+      courierDecision: eligibility.decision,
       waybillId: preservedWaybillId,
       waybillNumber: preservedTracking,
       courierStatus: 'BOOKED',
+      smsSent: Boolean(updatedOrder.smsConfirmationSent),
+      smsStatus: updatedOrder.smsStatus,
+      smsRecipient: updatedOrder.smsRecipient || resolveCustomerSmsPhone({ billingPhone: billing.phone, shippingPhone: shipping.phone, fallbackPhone: customerPhone }).formattedPhone,
+      smsCampaignId: updatedOrder.smsCampaignId,
       rawPayload: rawOrderObj,
       receivedAt,
     };
@@ -436,7 +496,10 @@ export async function processWooOrderWithCourier(
       waybill: preservedWaybillObj,
       webhookEvent: dupEvent,
       smsSent: Boolean(updatedOrder.smsConfirmationSent),
-      smsRecipient: normalizeTransExpressPhone(customerPhone),
+      smsStatus: updatedOrder.smsStatus,
+      smsRecipient: dupEvent.smsRecipient || '',
+      smsCampaignId: updatedOrder.smsCampaignId,
+      smsDuplicatePrevented: true,
       atlasConnected: Boolean(mongoConn),
       mongoDbName: mongoConn?.db.databaseName || '',
     };
@@ -479,6 +542,10 @@ export async function processWooOrderWithCourier(
       transactionId: rawOrderObj?.transaction_id || undefined,
       shippingMethod: eligibility.shippingMethod,
       shippingMethodTitle: eligibility.shippingMethodTitle,
+      shippingInstanceId: eligibility.shippingInstanceId,
+      courierDecision: eligibility.decision,
+      courierDecisionReason: eligibility.reason,
+      courierCodAmount: 0,
       waybillGenerated: false,
       waybillNumber: undefined,
       waybillId: undefined,
@@ -487,6 +554,7 @@ export async function processWooOrderWithCourier(
       courierStatus: 'COURIER_NOT_REQUIRED',
       courierSkipReason: eligibility.reason || 'Courier Not Required',
       waybillBookingRef: bookingRef,
+      smsConfirmationSent: false,
       createdAt: existingOrder?.createdAt || rawOrderObj?.date_created || receivedAt,
       updatedAt: receivedAt,
       notes: `Live WooCommerce Order #${wcOrderId}. ${eligibility.reason}. ${rawOrderObj?.customer_note || ''}`.trim(),
@@ -504,8 +572,13 @@ export async function processWooOrderWithCourier(
       status: 'success',
       skipReason: eligibility.reason,
       orderStatus: excludedOrder.status,
+      shippingMethod: eligibility.shippingMethod,
+      shippingMethodTitle: eligibility.shippingMethodTitle,
+      shippingInstanceId: eligibility.shippingInstanceId,
+      courierDecision: eligibility.decision,
       courierStatus: 'COURIER_NOT_REQUIRED',
       courierSkipReason: eligibility.reason,
+      smsSent: false,
       rawPayload: rawOrderObj,
       receivedAt,
     };
@@ -514,15 +587,17 @@ export async function processWooOrderWithCourier(
       await Promise.all([
         mongoConn.db.collection('orders').updateOne(
           { $or: [{ id: stableOrderId }, { invoiceNumber }] },
-          { $set: excludedOrder, $unset: { waybillError: '' } },
+          buildSafeMongoUpdate(excludedOrder, ['waybillError', 'waybillNumber', 'waybillId', 'transExpressTrackingNumber']),
           { upsert: true }
         ),
         mongoConn.db.collection('webhook_events').updateOne(
           { id: excludedEvent.id },
-          { $set: excludedEvent },
+          buildSafeMongoUpdate(excludedEvent),
           { upsert: true }
         ),
-      ]).catch(() => {});
+      ]).catch((err) => {
+        console.warn('[WooCourierPipeline] Excluded order MongoDB write error:', err?.message || err);
+      });
     }
 
     saveServerOrder(excludedOrder);
@@ -544,6 +619,134 @@ export async function processWooOrderWithCourier(
       order: excludedOrder,
       waybill: null,
       webhookEvent: excludedEvent,
+      smsSent: false,
+      smsRecipient: normalizeTransExpressPhone(customerPhone),
+      atlasConnected: Boolean(mongoConn),
+      mongoDbName: mongoConn?.db.databaseName || '',
+    };
+  }
+
+  // 4b. Unknown Shipping Method -> Mark MANUAL_REVIEW, NEVER auto-book Trans Express or send tracking SMS
+  if (!eligibility.eligible && eligibility.courierStatus === 'MANUAL_REVIEW') {
+    const manualReviewOrder: Order = {
+      ...(existingOrder || {}),
+      id: stableOrderId,
+      invoiceNumber,
+      wcOrderId,
+      channel: 'woocommerce',
+      channelName: 'WooCommerce Store',
+      paymentGateway,
+      paymentGatewayName,
+      customerName,
+      customerPhone,
+      deliveryAddress,
+      city,
+      items,
+      grossTotal: computedTotal,
+      platformFeePercent: 0,
+      platformFeeAmount: 0,
+      gatewayFeePercent,
+      gatewayFeeAmount,
+      courierFee,
+      costOfGoods,
+      netProfit,
+      profitStatus,
+      hasUnregisteredItems,
+      unregisteredItemsCount,
+      status: finalOrderStatus,
+      isPaid: eligibility.isPaid,
+      datePaid: rawOrderObj?.date_paid || rawOrderObj?.date_paid_gmt || null,
+      paymentStatus: eligibility.isPaid ? 'Paid' : eligibility.isCod ? 'COD' : 'Paid',
+      transactionId: rawOrderObj?.transaction_id || undefined,
+      shippingMethod: eligibility.shippingMethod,
+      shippingMethodTitle: eligibility.shippingMethodTitle,
+      shippingInstanceId: eligibility.shippingInstanceId,
+      courierDecision: 'MANUAL_REVIEW',
+      courierDecisionReason: eligibility.reason,
+      courierCodAmount: eligibility.codAmount,
+      waybillGenerated: false,
+      waybillNumber: undefined,
+      waybillId: undefined,
+      transExpressTrackingNumber: undefined,
+      waybillError: undefined,
+      courierStatus: 'MANUAL_REVIEW',
+      courierSkipReason: eligibility.reason,
+      waybillBookingRef: bookingRef,
+      smsConfirmationSent: false,
+      createdAt: existingOrder?.createdAt || rawOrderObj?.date_created || receivedAt,
+      updatedAt: receivedAt,
+      notes: `Live WooCommerce Order #${wcOrderId}. [MANUAL REVIEW REQUIRED] ${eligibility.reason} ${rawOrderObj?.customer_note || ''}`.trim(),
+    };
+
+    const manualReviewEvent: WebhookEvent = {
+      id: `evt-rev-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      source,
+      event: eventTopic,
+      orderId: manualReviewOrder.id,
+      invoiceNumber,
+      customerName,
+      customerPhone,
+      amount: computedTotal,
+      status: 'processing',
+      skipReason: eligibility.reason,
+      orderStatus: manualReviewOrder.status,
+      shippingMethod: eligibility.shippingMethod,
+      shippingMethodTitle: eligibility.shippingMethodTitle,
+      shippingInstanceId: eligibility.shippingInstanceId,
+      courierDecision: 'MANUAL_REVIEW',
+      courierStatus: 'MANUAL_REVIEW',
+      courierSkipReason: eligibility.reason,
+      smsSent: false,
+      rawPayload: rawOrderObj,
+      receivedAt,
+    };
+
+    if (mongoConn) {
+      await Promise.all([
+        mongoConn.db.collection('orders').updateOne(
+          { $or: [{ id: stableOrderId }, { invoiceNumber }] },
+          buildSafeMongoUpdate(manualReviewOrder, ['waybillError', 'waybillNumber', 'waybillId', 'transExpressTrackingNumber']),
+          { upsert: true }
+        ),
+        mongoConn.db.collection('webhook_events').updateOne(
+          { id: manualReviewEvent.id },
+          buildSafeMongoUpdate(manualReviewEvent),
+          { upsert: true }
+        ),
+        mongoConn.db.collection('webhook_logs').insertOne({
+          event: 'order.manual_review',
+          orderId: manualReviewOrder.id,
+          invoiceNumber,
+          shippingMethod: eligibility.shippingMethod,
+          shippingInstanceId: eligibility.shippingInstanceId,
+          shippingMethodTitle: eligibility.shippingMethodTitle,
+          reason: eligibility.reason,
+          createdAt: new Date(),
+        }),
+      ]).catch((err) => {
+        console.warn('[WooCourierPipeline] Manual review MongoDB write error:', err?.message || err);
+      });
+    }
+
+    saveServerOrder(manualReviewOrder);
+    await saveOrder(manualReviewOrder);
+    saveServerWebhookEvent(manualReviewEvent);
+    await saveWebhookEvent(manualReviewEvent);
+
+    broadcastLiveUpdate({
+      type: 'new_order_webhook',
+      order: manualReviewOrder,
+      waybill: null,
+      event: manualReviewEvent,
+      timestamp: receivedAt,
+    });
+
+    return {
+      action: 'manual_review',
+      reason: eligibility.reason,
+      order: manualReviewOrder,
+      waybill: null,
+      webhookEvent: manualReviewEvent,
       smsSent: false,
       smsRecipient: normalizeTransExpressPhone(customerPhone),
       atlasConnected: Boolean(mongoConn),
@@ -597,7 +800,7 @@ export async function processWooOrderWithCourier(
     if (mongoConn) {
       await mongoConn.db.collection('orders').updateOne(
         { $or: [{ id: stableOrderId }, { invoiceNumber }] },
-        { $set: invalidOrder },
+        buildSafeMongoUpdate(invalidOrder),
         { upsert: true }
       );
     }
@@ -730,6 +933,11 @@ export async function processWooOrderWithCourier(
 
     const attemptNumber = Number(existingOrder?.waybillAttempts || 0) + 1;
 
+    const devEndpointOverride =
+      process.env.NODE_ENV !== 'production' ? opts.endpointOverrideUrl : undefined;
+    const devSmsEndpointOverride =
+      process.env.NODE_ENV !== 'production' ? opts.smsEndpointOverrideUrl : undefined;
+
     const teResult = await bookTransExpressWaybill({
       bookingRef,
       orderNo: wcOrderId,
@@ -745,6 +953,7 @@ export async function processWooOrderWithCourier(
       explicitCityId: Number(shipping.city_id || billing.city_id || rawOrderObj?.city_id) || undefined,
       note: `${rawOrderObj?.customer_note ? `${rawOrderObj.customer_note} | ` : ''}Ref: ${bookingRef}`,
       overrideConfig: apiConfig,
+      endpointOverrideUrl: devEndpointOverride,
     });
 
     let realWaybill: TransExpressWaybill | null = null;
@@ -753,6 +962,13 @@ export async function processWooOrderWithCourier(
         [],
         { hour: '2-digit', minute: '2-digit' }
       )}`;
+      const resolvedPhoneForDisplay =
+        resolveCustomerSmsPhone({
+          billingPhone: billing.phone,
+          shippingPhone: shipping.phone,
+          fallbackPhone: customerPhone,
+        }).formattedPhone || normalizeTransExpressPhone(customerPhone) || customerPhone;
+
       realWaybill = {
         id: teResult.waybillId || teResult.trackingNumber,
         orderId: stableOrderId,
@@ -768,9 +984,11 @@ export async function processWooOrderWithCourier(
         weightKg: eligibility.weightKg,
         status: 'Queued',
         bookingDate,
-        courierNotes: `Live Trans Express Barcode Waybill (${teResult.trackingNumber}). WooCommerce Order #${wcOrderId}. ${paymentGatewayName}`,
+        courierNotes: `Live Trans Express Barcode Waybill (${teResult.trackingNumber}). WooCommerce Order #${wcOrderId}. ${paymentGatewayName} (${eligibility.codReason})`,
         labelPrinted: false,
         attemptCount: attemptNumber,
+        smsStatus: 'PENDING',
+        smsRecipient: resolvedPhoneForDisplay,
       };
     }
 
@@ -780,48 +998,11 @@ export async function processWooOrderWithCourier(
       ? 'INDETERMINATE_TIMEOUT'
       : 'FAILED';
 
-    // SMSlenz Dispatch (only once per order, and only when configured with real key)
-    const formattedContact = normalizeTransExpressPhone(customerPhone);
-    let smsSent = Boolean(existingOrder?.smsConfirmationSent);
-    let smsMessageId = '';
-    const effectiveSmsKey = (
-      process.env.SMSLENZ_API_KEY ||
-      apiConfig.smsApiKey ||
-      ''
-    ).trim();
-
-    if (
-      !smsSent &&
-      formattedContact.length >= 9 &&
-      effectiveSmsKey &&
-      effectiveSmsKey !== KNOWN_FAKE_SMS_KEY
-    ) {
-      const smsMessage = realWaybill
-        ? `WOWTEK PRO: Thank you ${customerName}! Your order #${wcOrderId} (Rs. ${computedTotal.toLocaleString()}) has been confirmed. Trans Express Waybill: ${realWaybill.trackingNumber}. Helpline: 0779673004.`
-        : `WOWTEK PRO: Thank you ${customerName}! Your order #${wcOrderId} (Rs. ${computedTotal.toLocaleString()}) has been received & is being prepared. Helpline: 0779673004.`;
-
-      try {
-        const controller = new AbortController();
-        const t = setTimeout(() => controller.abort(), 5000);
-        const smsRes = await fetch('https://smslenz.lk/api/send-sms', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            user_id: (process.env.SMSLENZ_USER_ID || apiConfig.smsUserId || '588').trim(),
-            api_key: effectiveSmsKey,
-            sender_id: (process.env.SMSLENZ_SENDER_ID || apiConfig.smsSenderId || 'WOWTEK').trim(),
-            contact: formattedContact,
-            message: smsMessage,
-          }),
-          signal: controller.signal,
-        });
-        clearTimeout(t);
-        smsSent = smsRes.ok;
-        smsMessageId = smsSent ? `SMSLZ-WC-${Date.now()}` : '';
-      } catch {
-        // Non-blocking
-      }
-    }
+    const phoneResolution = resolveCustomerSmsPhone({
+      billingPhone: billing.phone,
+      shippingPhone: shipping.phone,
+      fallbackPhone: customerPhone,
+    });
 
     const newOrder: Order = {
       ...(existingOrder || {}),
@@ -833,7 +1014,7 @@ export async function processWooOrderWithCourier(
       paymentGateway,
       paymentGatewayName,
       customerName,
-      customerPhone: formattedContact || customerPhone,
+      customerPhone: phoneResolution.formattedPhone || customerPhone,
       deliveryAddress,
       city,
       items,
@@ -855,6 +1036,10 @@ export async function processWooOrderWithCourier(
       transactionId: rawOrderObj?.transaction_id || existingOrder?.transactionId,
       shippingMethod: eligibility.shippingMethod,
       shippingMethodTitle: eligibility.shippingMethodTitle,
+      shippingInstanceId: eligibility.shippingInstanceId,
+      courierDecision: eligibility.decision,
+      courierDecisionReason: eligibility.reason,
+      courierCodAmount: eligibility.codAmount,
       createdAt: existingOrder?.createdAt || rawOrderObj?.date_created || receivedAt,
       updatedAt: receivedAt,
       waybillGenerated: Boolean(realWaybill),
@@ -869,7 +1054,9 @@ export async function processWooOrderWithCourier(
       waybillBookingRef: bookingRef,
       waybillLastRequestRef: teResult.redactedRequestRef,
       transExpressResponse: teResult.responseSummary,
-      smsConfirmationSent: smsSent,
+      smsConfirmationSent: Boolean(existingOrder?.smsConfirmationSent),
+      smsStatus: realWaybill ? existingOrder?.smsStatus || 'PENDING' : existingOrder?.smsStatus,
+      smsRecipient: phoneResolution.formattedPhone || existingOrder?.smsRecipient,
       notes: `Live WooCommerce Order #${wcOrderId}. Event: ${eventTopic}. ${signatureReason || 'Verified'}.${
         realWaybill
           ? ` [Trans Express Waybill: ${realWaybill.trackingNumber}]`
@@ -877,31 +1064,22 @@ export async function processWooOrderWithCourier(
       } ${rawOrderObj?.customer_note || ''}`.trim(),
     };
 
-    // Persist to MongoDB Atlas (orders, waybills, customers, inventory stock)
+    // Persist Order & Waybill to MongoDB Atlas FIRST before triggering Customer Tracking SMS
     let atlasConnected = false;
     let mongoDbName = '';
     if (mongoConn) {
       try {
         mongoDbName = mongoConn.db.databaseName;
         const db = mongoConn.db;
-        const setFields: Record<string, any> = { ...newOrder };
-        const unsetFields: Record<string, any> = { courierSkipReason: '' };
+        const unsetKeys: string[] = ['courierSkipReason'];
         if (realWaybill) {
-          delete setFields.waybillError;
-          unsetFields.waybillError = '';
-        } else {
-          delete setFields.waybillNumber;
-          delete setFields.waybillId;
-          delete setFields.transExpressTrackingNumber;
+          unsetKeys.push('waybillError');
         }
 
         const mongoOps: Promise<any>[] = [
           db.collection('orders').updateOne(
             { $or: [{ id: newOrder.id }, { invoiceNumber: newOrder.invoiceNumber }] },
-            {
-              $set: setFields,
-              ...(Object.keys(unsetFields).length > 0 ? { $unset: unsetFields } : {}),
-            },
+            buildSafeMongoUpdate(newOrder, unsetKeys),
             { upsert: true }
           ),
         ];
@@ -910,7 +1088,7 @@ export async function processWooOrderWithCourier(
           mongoOps.push(
             db.collection('waybills').updateOne(
               { $or: [{ id: realWaybill.id }, { trackingNumber: realWaybill.trackingNumber }, { bookingRef }] },
-              { $set: realWaybill },
+              buildSafeMongoUpdate(realWaybill),
               { upsert: true }
             )
           );
@@ -972,6 +1150,54 @@ export async function processWooOrderWithCourier(
       await saveWaybill(realWaybill);
     }
 
+    // ONLY AFTER Trans Express waybill succeeds AND database persistence is confirmed -> Send SMSlenz tracking SMS
+    const dbPersisted = mongoConn ? atlasConnected : true;
+    let smsSent = Boolean(newOrder.smsConfirmationSent);
+    let smsStatus = newOrder.smsStatus;
+    let smsRecipient = newOrder.smsRecipient || phoneResolution.formattedPhone;
+    let smsCampaignId = newOrder.smsCampaignId;
+    let smsError = newOrder.smsError;
+    let smsDuplicatePrevented = false;
+
+    if (realWaybill?.trackingNumber && dbPersisted) {
+      const smsResult = await sendTransExpressTrackingSms({
+        wcOrderId,
+        orderId: newOrder.id,
+        waybillId: realWaybill.id,
+        trackingNumber: realWaybill.trackingNumber,
+        customerName,
+        billingPhone: billing.phone,
+        shippingPhone: shipping.phone,
+        fallbackPhone: customerPhone,
+        overrideConfig: apiConfig,
+        endpointOverrideUrl: devSmsEndpointOverride,
+      });
+
+      smsSent = smsResult.status === 'SENT';
+      smsStatus = smsResult.status;
+      smsRecipient = smsResult.recipient || smsRecipient;
+      smsCampaignId = smsResult.campaignId;
+      smsError = smsResult.error;
+      smsDuplicatePrevented = Boolean(smsResult.skippedDuplicate);
+
+      newOrder.smsStatus = smsResult.status;
+      newOrder.smsRecipient = smsResult.recipient;
+      newOrder.smsCampaignId = smsResult.campaignId;
+      newOrder.smsSentAt = smsResult.sentAt;
+      newOrder.smsRetryCount = smsResult.retryCount;
+      newOrder.smsError = smsResult.error;
+      newOrder.smsNotificationKey = smsResult.notificationKey;
+      newOrder.smsConfirmationSent = smsSent;
+
+      realWaybill.smsStatus = smsResult.status;
+      realWaybill.smsRecipient = smsResult.recipient;
+      realWaybill.smsCampaignId = smsResult.campaignId;
+      realWaybill.smsSentAt = smsResult.sentAt;
+      realWaybill.smsRetryCount = smsResult.retryCount;
+      realWaybill.smsError = smsResult.error;
+      realWaybill.smsNotificationKey = smsResult.notificationKey;
+    }
+
     const webhookEvent: WebhookEvent = {
       id: `evt-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
       source,
@@ -983,13 +1209,21 @@ export async function processWooOrderWithCourier(
       amount: newOrder.grossTotal,
       status: realWaybill ? 'success' : 'failed',
       orderStatus: newOrder.status,
+      shippingMethod: eligibility.shippingMethod,
+      shippingMethodTitle: eligibility.shippingMethodTitle,
+      shippingInstanceId: eligibility.shippingInstanceId,
+      courierDecision: eligibility.decision,
       waybillId: realWaybill?.id,
       waybillNumber: realWaybill?.trackingNumber,
       waybillError: teResult.errorMessage,
       courierStatus: nextCourierStatus,
       transExpressResponse: teResult.responseSummary,
       smsSent,
-      smsMessageId: smsMessageId || undefined,
+      smsStatus,
+      smsRecipient,
+      smsCampaignId,
+      smsMessageId: smsCampaignId || undefined,
+      smsError,
       smsGateway: 'SMSlenz',
       rawPayload: rawOrderObj,
       receivedAt,
@@ -1008,6 +1242,8 @@ export async function processWooOrderWithCourier(
           orderId: newOrder.id,
           invoiceNumber: newOrder.invoiceNumber,
           trackingNumber: realWaybill?.trackingNumber || null,
+          smsStatus: smsStatus || null,
+          smsCampaignId: smsCampaignId || null,
           error: teResult.errorMessage || null,
           createdAt: new Date(),
         }),
@@ -1039,8 +1275,12 @@ export async function processWooOrderWithCourier(
       waybill: realWaybill,
       webhookEvent,
       smsSent,
-      smsRecipient: formattedContact,
-      smsMessageId: smsMessageId || undefined,
+      smsStatus,
+      smsRecipient,
+      smsMessageId: smsCampaignId || undefined,
+      smsCampaignId,
+      smsError,
+      smsDuplicatePrevented,
       atlasConnected,
       mongoDbName,
       endpointUsed: teResult.endpointUsed,

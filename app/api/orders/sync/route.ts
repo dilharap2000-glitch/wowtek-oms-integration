@@ -46,6 +46,7 @@ export async function GET() {
         const newlyImported: any[] = [];
         const excludedCount = { count: 0 };
         const deduplicatedCount = { count: 0 };
+        const manualReviewCount = { count: 0 };
 
         for (const wcOrder of Array.isArray(liveOrders) ? liveOrders : []) {
           const res = await processWooOrderWithCourier({
@@ -55,9 +56,15 @@ export async function GET() {
             signatureReason: 'WooCommerce REST API Authenticated Poll',
           });
 
-          if (res.action === 'booked' || res.action === 'failed' || res.action === 'excluded_not_required') {
+          if (
+            res.action === 'booked' ||
+            res.action === 'failed' ||
+            res.action === 'excluded_not_required' ||
+            res.action === 'manual_review'
+          ) {
             if (res.order) newlyImported.push(res.order);
             if (res.action === 'excluded_not_required') excludedCount.count += 1;
+            if (res.action === 'manual_review') manualReviewCount.count += 1;
           } else if (res.action === 'already_booked') {
             deduplicatedCount.count += 1;
           }
@@ -65,10 +72,11 @@ export async function GET() {
 
         return NextResponse.json({
           success: true,
-          message: `Polled WooCommerce store successfully. ${newlyImported.length} processed (${deduplicatedCount.count} already booked, ${excludedCount.count} courier not required).`,
+          message: `Polled WooCommerce store successfully. ${newlyImported.length} processed (${deduplicatedCount.count} already booked, ${excludedCount.count} courier not required, ${manualReviewCount.count} manual review).`,
           importedCount: newlyImported.length,
           deduplicatedCount: deduplicatedCount.count,
           excludedCount: excludedCount.count,
+          manualReviewCount: manualReviewCount.count,
           orders: newlyImported,
         });
       }

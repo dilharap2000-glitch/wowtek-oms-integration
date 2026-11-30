@@ -16,6 +16,10 @@ import {
   RefreshCw,
   ShieldOff,
   Send,
+  MessageSquare,
+  Lock,
+  ShieldCheck,
+  X,
 } from 'lucide-react';
 import { Order, OrderStatus, Product, TransExpressWaybill, WebhookEvent } from '@/types';
 import { WebhookAuditLogSection } from './WebhookAuditLogSection';
@@ -35,8 +39,22 @@ interface WaybillsTabProps {
   onTriggerTestOrder?: () => Promise<void>;
   onDeleteWaybill?: (id: string) => void;
   onOrderStatusSync?: (rawOrder: any, nextStatus: OrderStatus) => void;
-  onRetryWaybill?: (order: Order) => Promise<{
+  onRetryWaybill?: (
+    order: Order,
+    options?: { allowManualReviewBooking?: boolean }
+  ) => Promise<{
     ok: boolean;
+    message?: string;
+    error?: string;
+  }>;
+  onResendTrackingSms?: (params: {
+    waybillId?: string;
+    orderId?: string;
+    trackingNumber?: string;
+    adminToken: string;
+  }) => Promise<{
+    ok: boolean;
+    statusCode: number;
     message?: string;
     error?: string;
   }>;
@@ -55,6 +73,7 @@ export const WaybillsTab: React.FC<WaybillsTabProps> = ({
   onDeleteWaybill,
   onOrderStatusSync,
   onRetryWaybill,
+  onResendTrackingSms,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedOrderForInvoice, setSelectedOrderForInvoice] = useState<Order | null>(null);
@@ -69,6 +88,19 @@ export const WaybillsTab: React.FC<WaybillsTabProps> = ({
     message: string;
   } | null>(null);
 
+  // Admin session token kept in React memory only (never persisted to localStorage)
+  const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [resendingSmsKey, setResendingSmsKey] = useState<string | null>(null);
+  const [adminModalOpen, setAdminModalOpen] = useState(false);
+  const [adminPasscodeConfigured, setAdminPasscodeConfigured] = useState<boolean | null>(null);
+  const [adminPasscodeInput, setAdminPasscodeInput] = useState('');
+  const [adminAuthLoading, setAdminAuthLoading] = useState(false);
+  const [adminAuthError, setAdminAuthError] = useState<string | null>(null);
+  const [pendingResendTarget, setPendingResendTarget] = useState<{
+    wb: TransExpressWaybill;
+    order?: Order;
+  } | null>(null);
+
   const safeWaybills = waybills || [];
   const safeOrders = orders || [];
 
@@ -81,12 +113,18 @@ export const WaybillsTab: React.FC<WaybillsTabProps> = ({
   const deliveredCount = safeWaybills.filter((w) => w?.status === 'Delivered').length;
   const totalCodCollection = safeWaybills.reduce((sum, w) => sum + (Number(w?.codAmount) || 0), 0);
 
-  // Exclude COURIER_NOT_REQUIRED and already-booked orders from Courier API Errors
+  // Exclude COURIER_NOT_REQUIRED, MANUAL_REVIEW, and already-booked orders from Courier API Errors
   const failedCourierOrders = safeOrders.filter(
     (o) =>
       Boolean(o?.waybillError) &&
       o?.courierStatus !== 'COURIER_NOT_REQUIRED' &&
+      o?.courierStatus !== 'MANUAL_REVIEW' &&
       !o?.waybillGenerated
+  );
+
+  // Manual Review Orders (Unknown / Unmapped Shipping Method awaiting admin review)
+  const manualReviewOrders = safeOrders.filter(
+    (o) => o?.courierStatus === 'MANUAL_REVIEW' && !o?.waybillGenerated
   );
 
   // Separate Excluded Orders (Store Pickup & Gift / Non-Physical Orders)
@@ -143,12 +181,15 @@ export const WaybillsTab: React.FC<WaybillsTabProps> = ({
     onMarkLabelPrinted(wb.id);
   };
 
-  const handleRetryClick = async (ord: Order) => {
+  const handleRetryClick = async (
+    ord: Order,
+    options?: { allowManualReviewBooking?: boolean }
+  ) => {
     if (!onRetryWaybill) return;
     setRetryingOrderId(ord.id);
     setRetryFeedback(null);
     try {
-      const result = await onRetryWaybill(ord);
+      const result = await onRetryWaybill(ord, options);
       setRetryFeedback({
         orderId: ord.id,
         ok: result.ok,
@@ -165,6 +206,98 @@ export const WaybillsTab: React.FC<WaybillsTabProps> = ({
       });
     } finally {
       setRetryingOrderId(null);
+    }
+  };
+
+  const openAdminModalForResend = async (wb: TransExpressWaybill, order?: Order) => {
+    setPendingResendTarget({ wb, order });
+    setAdminPasscodeInput('');
+    setAdminAuthError(null);
+    setAdminModalOpen(true);
+    try {
+      const res = await fetch('/api/admin/auth', { cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      if (typeof data?.configured === 'boolean') {
+        setAdminPasscodeConfigured(data.configured);
+      }
+    } catch {
+      // Non-blocking
+    }
+  };
+
+  const executeTrackingSmsResend = async (
+    wb: TransExpressWaybill,
+    order: Order | undefined,
+    tokenToUse: string
+  ) => {
+    if (!onResendTrackingSms) return;
+    const key = wb.id || wb.trackingNumber;
+    setResendingSmsKey(key);
+    setRetryFeedback(null);
+    try {
+      const res = await onResendTrackingSms({
+        waybillId: wb.id,
+        orderId: order?.id || wb.orderId,
+        trackingNumber: wb.trackingNumber,
+        adminToken: tokenToUse,
+      });
+
+      if (res.statusCode === 401) {
+        setAdminToken(null);
+        await openAdminModalForResend(wb, order);
+        setAdminAuthError(res.error || 'Administrator session expired. Please verify passcode.');
+        return;
+      }
+
+      setRetryFeedback({
+        orderId: order?.id || wb.id,
+        ok: res.ok,
+        message: res.ok
+          ? res.message || `Tracking SMS resent for ${wb.trackingNumber}.`
+          : res.error || res.message || 'Failed to resend tracking SMS.',
+      });
+    } finally {
+      setResendingSmsKey(null);
+    }
+  };
+
+  const handleResendSmsClick = async (wb: TransExpressWaybill, order?: Order) => {
+    if (!onResendTrackingSms) return;
+    if (!adminToken) {
+      await openAdminModalForResend(wb, order);
+      return;
+    }
+    await executeTrackingSmsResend(wb, order, adminToken);
+  };
+
+  const handleAdminPasscodeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adminPasscodeInput.trim()) return;
+    setAdminAuthLoading(true);
+    setAdminAuthError(null);
+    try {
+      const res = await fetch('/api/admin/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode: adminPasscodeInput.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok || !data?.token) {
+        setAdminAuthError(data?.error || 'Invalid administrator passcode.');
+        return;
+      }
+      setAdminToken(data.token);
+      setAdminModalOpen(false);
+      setAdminPasscodeInput('');
+      if (pendingResendTarget) {
+        const target = pendingResendTarget;
+        setPendingResendTarget(null);
+        await executeTrackingSmsResend(target.wb, target.order, data.token);
+      }
+    } catch (err: any) {
+      setAdminAuthError(err?.message || 'Failed to verify administrator passcode.');
+    } finally {
+      setAdminAuthLoading(false);
     }
   };
 
@@ -367,6 +500,79 @@ export const WaybillsTab: React.FC<WaybillsTabProps> = ({
         </div>
       )}
 
+      {/* Manual Review Queue (Unknown Shipping Methods) */}
+      {manualReviewOrders.length > 0 && (
+        <div className="p-4 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 space-y-2.5">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2 text-xs font-bold text-amber-800 dark:text-amber-300">
+              <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 flex-shrink-0" />
+              <span>Manual Review Queue — Unknown Shipping Methods ({manualReviewOrders.length})</span>
+              <span className="text-[10px] font-normal text-amber-700/85 dark:text-amber-300/80">
+                · Not auto-booked to Trans Express; approve manually if courier delivery is required
+              </span>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            {manualReviewOrders.map((ord) => {
+              const codCollectible = ord.courierCodAmount ?? (ord.paymentGateway === 'cash_cod' ? ord.grossTotal : 0);
+              return (
+                <div
+                  key={`rev-${ord.id}`}
+                  className="text-xs bg-[var(--bg-surface)] p-3 rounded-lg border border-amber-200 dark:border-amber-900/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2 font-mono flex-wrap">
+                      <span className="font-bold text-[var(--text-primary)]">{ord.invoiceNumber}</span>
+                      {ord.wcOrderId && (
+                        <span className="px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[10px]">
+                          WC #{ord.wcOrderId}
+                        </span>
+                      )}
+                      <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200 text-[10px] font-semibold">
+                        Method: {ord.shippingMethod || 'unknown'}
+                        {ord.shippingInstanceId ? `:${ord.shippingInstanceId}` : ''}
+                        {ord.shippingMethodTitle ? ` (${ord.shippingMethodTitle})` : ''}
+                      </span>
+                      <span className="text-[var(--text-secondary)]">
+                        {ord.customerName} · {ord.paymentGatewayName} ·{' '}
+                        {codCollectible > 0
+                          ? `COD: Rs. ${Number(codCollectible).toLocaleString()}`
+                          : 'Prepaid (COD Rs. 0)'}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-amber-800 dark:text-amber-200/90">
+                      {ord.courierDecisionReason || ord.courierSkipReason}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {onRetryWaybill && (
+                      <button
+                        onClick={() => handleRetryClick(ord, { allowManualReviewBooking: true })}
+                        disabled={retryingOrderId === ord.id}
+                        className="px-2.5 py-1.5 bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white rounded text-[11px] font-semibold flex items-center gap-1.5 transition-all"
+                      >
+                        <Truck className="w-3.5 h-3.5" />
+                        <span>
+                          {retryingOrderId === ord.id ? 'Booking...' : 'Approve & Book Courier'}
+                        </span>
+                      </button>
+                    )}
+                    <button
+                      onClick={() => setSelectedOrderForInvoice(ord)}
+                      className="px-2.5 py-1.5 text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-600/20 border border-purple-200 dark:border-purple-500/30 rounded text-[11px] font-medium"
+                    >
+                      View Order
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Courier API Errors Banner */}
       {failedCourierOrders.length > 0 && (
         <div className="p-4 rounded-xl bg-rose-50 dark:bg-red-950/40 border border-rose-200 dark:border-red-800/60 space-y-2.5">
@@ -558,6 +764,7 @@ export const WaybillsTab: React.FC<WaybillsTabProps> = ({
                 <th className="py-3 px-4 font-medium">Destination / District</th>
                 <th className="py-3 px-4 font-medium text-right">COD Amount</th>
                 <th className="py-3 px-4 font-medium text-center">Weight</th>
+                <th className="py-3 px-4 font-medium">Customer Tracking SMS</th>
                 <th className="py-3 px-4 font-medium">Status Pipeline</th>
                 <th className="py-3 px-4 font-medium text-center">Shipping Label</th>
               </tr>
@@ -565,7 +772,7 @@ export const WaybillsTab: React.FC<WaybillsTabProps> = ({
             <tbody className="divide-y divide-[var(--border-subtle)]">
               {filteredWaybills.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-16 text-center">
+                  <td colSpan={9} className="py-16 text-center">
                     <div className="flex flex-col items-center justify-center gap-2 max-w-sm mx-auto">
                       <Truck className="w-10 h-10 text-[var(--text-secondary)]/50 mb-1" />
                       <p className="font-semibold text-[var(--text-primary)] text-sm">
@@ -587,6 +794,17 @@ export const WaybillsTab: React.FC<WaybillsTabProps> = ({
                   const wcOrderDisplay =
                     matchedOrder?.invoiceNumber ||
                     (wb.wcOrderId ? `WT-WC-${wb.wcOrderId}` : wb.orderId || wb.id);
+
+                  const effectiveSmsStatus =
+                    wb.smsStatus ||
+                    matchedOrder?.smsStatus ||
+                    (matchedOrder?.smsConfirmationSent ? 'SENT' : 'PENDING');
+                  const effectiveSmsRecipient =
+                    wb.smsRecipient || matchedOrder?.smsRecipient || wb.recipientPhone;
+                  const effectiveCampaignId = wb.smsCampaignId || matchedOrder?.smsCampaignId;
+                  const effectiveSmsError = wb.smsError || matchedOrder?.smsError;
+                  const effectiveSmsSentAt = wb.smsSentAt || matchedOrder?.smsSentAt;
+                  const resendRowKey = wb.id || wb.trackingNumber;
 
                   return (
                     <tr key={wb.id} className="hover:bg-[var(--bg-subtle)]/50 transition-colors">
@@ -639,15 +857,77 @@ export const WaybillsTab: React.FC<WaybillsTabProps> = ({
                       <td className="py-3 px-4 text-right font-mono tabular-nums">
                         {wb.codAmount > 0 ? (
                           <span className="font-semibold text-[var(--text-primary)]">
-                            Rs. {wb.codAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                            COD: Rs. {wb.codAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })}
                           </span>
                         ) : (
-                          <span className="text-[var(--text-secondary)]">Paid Online (Rs. 0)</span>
+                          <span className="text-[var(--text-secondary)]">Prepaid · COD Rs. 0</span>
                         )}
                       </td>
 
                       <td className="py-3 px-4 text-center font-mono text-[var(--text-secondary)]">
                         {wb.weightKg} kg
+                      </td>
+
+                      <td className="py-3 px-4">
+                        <div className="space-y-1 min-w-[175px]">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border ${
+                                effectiveSmsStatus === 'SENT'
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-700/60'
+                                  : effectiveSmsStatus === 'FAILED'
+                                  ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-700/60'
+                                  : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-700/60'
+                              }`}
+                            >
+                              <MessageSquare className="w-2.5 h-2.5" />
+                              <span>SMS {effectiveSmsStatus}</span>
+                            </span>
+                            {effectiveCampaignId && (
+                              <span className="text-[10px] font-mono text-[var(--text-secondary)]">
+                                #{effectiveCampaignId}
+                              </span>
+                            )}
+                          </div>
+                          {effectiveSmsRecipient && (
+                            <div className="text-[10px] font-mono text-[var(--text-secondary)]">
+                              {effectiveSmsRecipient}
+                            </div>
+                          )}
+                          {effectiveSmsSentAt && effectiveSmsStatus === 'SENT' && (
+                            <div className="text-[10px] text-[var(--text-secondary)]">
+                              {new Date(effectiveSmsSentAt).toLocaleString()}
+                            </div>
+                          )}
+                          {effectiveSmsError && effectiveSmsStatus === 'FAILED' && (
+                            <div
+                              className="text-[10px] text-rose-600 dark:text-rose-400 truncate max-w-[190px]"
+                              title={effectiveSmsError}
+                            >
+                              {effectiveSmsError}
+                            </div>
+                          )}
+                          {onResendTrackingSms && (
+                            <button
+                              type="button"
+                              onClick={() => handleResendSmsClick(wb, matchedOrder)}
+                              disabled={resendingSmsKey === resendRowKey}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--bg-subtle)] hover:bg-[var(--border-subtle)] border border-[var(--border-subtle)] text-[10px] font-medium text-[var(--text-primary)] disabled:opacity-50 transition-colors"
+                              title="Admin-verified manual resend of tracking SMS via SMSlenz (does not create a new waybill)"
+                            >
+                              <RefreshCw
+                                className={`w-2.5 h-2.5 ${
+                                  resendingSmsKey === resendRowKey ? 'animate-spin' : ''
+                                }`}
+                              />
+                              <span>
+                                {resendingSmsKey === resendRowKey
+                                  ? 'Sending...'
+                                  : 'Resend Tracking SMS'}
+                              </span>
+                            </button>
+                          )}
+                        </div>
                       </td>
 
                       <td className="py-3 px-4">
@@ -722,7 +1002,7 @@ export const WaybillsTab: React.FC<WaybillsTabProps> = ({
             </h3>
           </div>
           <span className="text-[10px] font-mono text-[var(--text-secondary)]">
-            Store Pickup &amp; Gift / Digital Orders (No Trans Express Booking Sent)
+            Store Pickup &amp; Gift / Digital Orders (No Trans Express Booking · No Tracking SMS)
           </span>
         </div>
 
@@ -804,6 +1084,95 @@ export const WaybillsTab: React.FC<WaybillsTabProps> = ({
           order={selectedOrderForInvoice}
           onClose={() => setSelectedOrderForInvoice(null)}
         />
+      )}
+
+      {/* Admin Passcode Verification Modal for Resending Tracking SMS */}
+      {adminModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-xl p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-purple-50 dark:bg-purple-500/10 border border-purple-200 dark:border-purple-500/20 flex items-center justify-center text-purple-600 dark:text-purple-400">
+                  <Lock className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                    Admin Authorization Required
+                  </h3>
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    Verify administrator passcode to resend tracking SMS
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setAdminModalOpen(false);
+                  setPendingResendTarget(null);
+                }}
+                className="p-1 rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {pendingResendTarget && (
+              <div className="p-2.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs font-mono space-y-0.5">
+                <div>
+                  Waybill: <strong>{pendingResendTarget.wb.trackingNumber}</strong>
+                </div>
+                <div className="text-[11px] text-[var(--text-secondary)]">
+                  Recipient: {pendingResendTarget.wb.smsRecipient || pendingResendTarget.wb.recipientPhone}
+                </div>
+              </div>
+            )}
+
+            <form onSubmit={handleAdminPasscodeSubmit} className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  {adminPasscodeConfigured === false
+                    ? 'Set Initial Admin Passcode (min 4 characters)'
+                    : 'Administrator Passcode'}
+                </label>
+                <input
+                  type="password"
+                  value={adminPasscodeInput}
+                  onChange={(e) => setAdminPasscodeInput(e.target.value)}
+                  placeholder="Enter admin passcode..."
+                  autoFocus
+                  className="w-full px-3 py-2 bg-[var(--bg-app)] border border-[var(--border-subtle)] rounded-lg text-xs text-[var(--text-primary)] font-mono focus:outline-none focus:border-[var(--accent-primary)]"
+                />
+              </div>
+
+              {adminAuthError && (
+                <div className="p-2 rounded-lg bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-700/60 text-xs text-rose-700 dark:text-rose-300">
+                  {adminAuthError}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminModalOpen(false);
+                    setPendingResendTarget(null);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[var(--bg-subtle)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={adminAuthLoading || adminPasscodeInput.trim().length < 4}
+                  className="px-3.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>{adminAuthLoading ? 'Verifying...' : 'Verify & Resend SMS'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </div>
   );

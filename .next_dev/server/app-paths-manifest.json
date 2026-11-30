@@ -1,6 +1,8 @@
 {
-  "/page": "app/page.js",
+  "/api/sync/live/route": "app/api/sync/live/route.js",
   "/api/webhooks/stream/route": "app/api/webhooks/stream/route.js",
-  "/api/settings/route": "app/api/settings/route.js",
-  "/api/sync/live/route": "app/api/sync/live/route.js"
+  "/api/orders/route": "app/api/orders/route.js",
+  "/api/integrations/transexpress/test/route": "app/api/integrations/transexpress/test/route.js",
+  "/api/admin/auth/route": "app/api/admin/auth/route.js",
+  "/api/health/database/route": "app/api/health/database/route.js"
 }

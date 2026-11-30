@@ -86,11 +86,69 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
     transExpressPassword: '',
     transExpressDefaultCityId: apiConfig.transExpressDefaultCityId || 864,
     smsUserId: apiConfig.smsUserId || '588',
+    smsApiKey: '',
     smsAutoNotifyOrder: apiConfig.smsAutoNotifyOrder ?? true,
+    wooCourierShippingMethodIds:
+      apiConfig.wooCourierShippingMethodIds && apiConfig.wooCourierShippingMethodIds.length > 0
+        ? apiConfig.wooCourierShippingMethodIds
+        : [
+            'flat_rate',
+            'free_shipping',
+            'transexpress',
+            'trans_express',
+            'courier',
+            'courier_delivery',
+            'flexible_shipping',
+          ],
+    wooPickupShippingMethodIds:
+      apiConfig.wooPickupShippingMethodIds && apiConfig.wooPickupShippingMethodIds.length > 0
+        ? apiConfig.wooPickupShippingMethodIds
+        : ['local_pickup', 'store_pickup', 'self_pickup', 'pickup_location', 'wc_pickup_store'],
   });
+
+  const [courierMethodIdsInput, setCourierMethodIdsInput] = useState<string>(
+    (
+      apiConfig.wooCourierShippingMethodIds && apiConfig.wooCourierShippingMethodIds.length > 0
+        ? apiConfig.wooCourierShippingMethodIds
+        : [
+            'flat_rate',
+            'free_shipping',
+            'transexpress',
+            'trans_express',
+            'courier',
+            'courier_delivery',
+            'flexible_shipping',
+          ]
+    ).join(', ')
+  );
+
+  const [pickupMethodIdsInput, setPickupMethodIdsInput] = useState<string>(
+    (
+      apiConfig.wooPickupShippingMethodIds && apiConfig.wooPickupShippingMethodIds.length > 0
+        ? apiConfig.wooPickupShippingMethodIds
+        : ['local_pickup', 'store_pickup', 'self_pickup', 'pickup_location', 'wc_pickup_store']
+    ).join(', ')
+  );
 
   React.useEffect(() => {
     if (apiConfig) {
+      const nextCourierIds =
+        apiConfig.wooCourierShippingMethodIds && apiConfig.wooCourierShippingMethodIds.length > 0
+          ? apiConfig.wooCourierShippingMethodIds
+          : [
+              'flat_rate',
+              'free_shipping',
+              'transexpress',
+              'trans_express',
+              'courier',
+              'courier_delivery',
+              'flexible_shipping',
+            ];
+      const nextPickupIds =
+        apiConfig.wooPickupShippingMethodIds && apiConfig.wooPickupShippingMethodIds.length > 0
+          ? apiConfig.wooPickupShippingMethodIds
+          : ['local_pickup', 'store_pickup', 'self_pickup', 'pickup_location', 'wc_pickup_store'];
+
       setConfig((prev) => ({
         ...prev,
         ...apiConfig,
@@ -113,7 +171,12 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
         transExpressPassword: '',
         transExpressDefaultCityId:
           apiConfig.transExpressDefaultCityId || prev.transExpressDefaultCityId || 864,
+        smsApiKey: '',
+        wooCourierShippingMethodIds: nextCourierIds,
+        wooPickupShippingMethodIds: nextPickupIds,
       }));
+      setCourierMethodIdsInput(nextCourierIds.join(', '));
+      setPickupMethodIdsInput(nextPickupIds.join(', '));
     }
   }, [apiConfig]);
 
@@ -897,11 +960,53 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
                   className="w-full px-3 py-1.5 bg-[var(--bg-app)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] font-mono focus:outline-none focus:border-[var(--accent-primary)]"
                 />
               </div>
+
+              <div>
+                <label className="block text-[var(--text-secondary)] font-medium mb-1">
+                  Courier Delivery Method IDs <span className="text-[10px] font-normal opacity-75">(method_id or method_id:instance_id)</span>
+                </label>
+                <input
+                  type="text"
+                  value={courierMethodIdsInput}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setCourierMethodIdsInput(val);
+                    const parsed = val
+                      .split(/[\n,;]+/)
+                      .map((s) => s.trim().toLowerCase())
+                      .filter(Boolean);
+                    setConfig({ ...config, wooCourierShippingMethodIds: parsed });
+                  }}
+                  placeholder="flat_rate, free_shipping, transexpress, courier"
+                  className="w-full px-3 py-1.5 bg-[var(--bg-app)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] font-mono text-[11px] focus:outline-none focus:border-[var(--accent-primary)]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[var(--text-secondary)] font-medium mb-1">
+                  Store Pickup Method IDs <span className="text-[10px] font-normal opacity-75">(No courier / No SMS)</span>
+                </label>
+                <input
+                  type="text"
+                  value={pickupMethodIdsInput}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setPickupMethodIdsInput(val);
+                    const parsed = val
+                      .split(/[\n,;]+/)
+                      .map((s) => s.trim().toLowerCase())
+                      .filter(Boolean);
+                    setConfig({ ...config, wooPickupShippingMethodIds: parsed });
+                  }}
+                  placeholder="local_pickup, store_pickup, self_pickup"
+                  className="w-full px-3 py-1.5 bg-[var(--bg-app)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] font-mono text-[11px] focus:outline-none focus:border-[var(--accent-primary)]"
+                />
+              </div>
             </div>
           </div>
 
           <div className="p-2.5 bg-[var(--bg-subtle)] border border-[var(--border-subtle)] rounded-lg text-[10px] text-[var(--text-secondary)] mt-3">
-            Inbound orders trigger automated Trans Express courier bookings and manifest creation.
+            Shipping method is the sole courier gate (COD, Mintpay, Payzy, OnePay, PayHere &amp; Card all auto-book when Courier Delivery is selected; unknown methods route to Manual Review).
           </div>
         </div>
 
@@ -1415,16 +1520,22 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
                 </div>
                 <div>
                   <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-                    SMSlenz Automated Gateway (`https://smslenz.lk/api/send-sms`)
+                    SMSlenz Automated Gateway (`https://www.smslenz.lk/api/send-sms`)
                   </h3>
                   <span className="text-[10px] font-mono text-blue-600 dark:text-blue-400">
-                    Direct Sri Lankan Cellular Gateway · Auto Warranty & Order Triggers
+                    Direct Sri Lankan Cellular Gateway · Auto Post-Booking Tracking SMS (+94)
                   </span>
                 </div>
               </div>
 
-              <span className="px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-mono">
-                API Endpoint Active
+              <span
+                className={`px-2 py-0.5 rounded border text-[10px] font-mono ${
+                  config.smsApiKeyConfigured
+                    ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                    : 'bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
+                }`}
+              >
+                {config.smsApiKeyConfigured ? 'Key Stored on Server' : 'API Endpoint Active'}
               </span>
             </div>
 
@@ -1483,7 +1594,11 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
                   type={showSecrets['smsKey'] ? 'text' : 'password'}
                   value={config.smsApiKey}
                   onChange={(e) => setConfig({ ...config, smsApiKey: e.target.value })}
-                  placeholder="Enter your SMSlenz API live secret key..."
+                  placeholder={
+                    config.smsApiKeyConfigured
+                      ? 'Stored on server (enter new API key to replace)'
+                      : 'Enter your SMSlenz API live secret key (or set SMSLENZ_API_KEY)'
+                  }
                   className="w-full px-3 py-1.5 pr-9 bg-[var(--bg-app)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] font-mono focus:outline-none focus:border-[var(--accent-primary)]"
                 />
                 <button

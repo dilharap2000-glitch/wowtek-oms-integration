@@ -13,19 +13,24 @@ import {
   saveServerOrder,
   saveServerWaybill,
 } from '@/lib/serverStore';
+import { calculateCourierCodAmount } from '@/lib/deliveryClassifier';
+import { sendTransExpressTrackingSms } from '@/lib/trackingSms';
 import { Order, TransExpressWaybill } from '@/types';
 
 export const dynamic = 'force-dynamic';
 
 /**
  * POST /api/waybills/retry
- * Safely retries a failed Trans Express waybill booking for an eligible order.
+ * Safely retries a failed Trans Express waybill booking for an eligible order,
+ * or approves & books a MANUAL_REVIEW order when allowManualReviewBooking === true.
  * Prevents duplicate bookings and rejects COURIER_NOT_REQUIRED orders.
  */
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const targetId = String(body?.orderId || body?.id || body?.invoiceNumber || '').trim();
+    const allowManualReviewBooking = Boolean(body?.allowManualReviewBooking);
+
     if (!targetId) {
       return NextResponse.json(
         { ok: false, error: 'orderId or invoiceNumber is required.' },
@@ -76,6 +81,20 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (orderDoc.courierStatus === 'MANUAL_REVIEW' && !allowManualReviewBooking) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            orderDoc.courierDecisionReason ||
+            orderDoc.courierSkipReason ||
+            'Order has an unknown shipping method awaiting Manual Review. Use "Approve & Book Courier" to book Trans Express.',
+          order: orderDoc,
+        },
+        { status: 400 }
+      );
+    }
+
     if (orderDoc.waybillGenerated && orderDoc.waybillNumber) {
       return NextResponse.json({
         ok: true,
@@ -103,14 +122,28 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    const devCourierOverride =
+      process.env.NODE_ENV !== 'production' && typeof body?.endpointOverrideUrl === 'string'
+        ? body.endpointOverrideUrl
+        : undefined;
+    const devSmsOverride =
+      process.env.NODE_ENV !== 'production' && typeof body?.smsEndpointOverrideUrl === 'string'
+        ? body.smsEndpointOverrideUrl
+        : undefined;
+
     if (rawPayload) {
       const pipelineResult = await processWooOrderWithCourier({
         rawOrderObj: rawPayload,
         source: 'manual_sync',
-        eventTopic: 'waybill.manual_retry',
-        signatureReason: 'Manual Courier Retry',
+        eventTopic: allowManualReviewBooking ? 'waybill.manual_review_approved' : 'waybill.manual_retry',
+        signatureReason: allowManualReviewBooking
+          ? 'Manual Review Approved by Admin'
+          : 'Manual Courier Retry',
         isManualRetry: true,
+        allowManualReviewOverride: allowManualReviewBooking,
         existingOrderDoc: orderDoc,
+        endpointOverrideUrl: devCourierOverride,
+        smsEndpointOverrideUrl: devSmsOverride,
       });
 
       return NextResponse.json({
@@ -123,6 +156,13 @@ export async function POST(req: NextRequest) {
         error: pipelineResult.action === 'failed' ? pipelineResult.reason : undefined,
         order: pipelineResult.order,
         waybill: pipelineResult.waybill || null,
+        smsResult: {
+          sent: pipelineResult.smsSent,
+          status: pipelineResult.smsStatus,
+          recipient: pipelineResult.smsRecipient,
+          campaignId: pipelineResult.smsCampaignId,
+          error: pipelineResult.smsError,
+        },
       });
     }
 
@@ -133,9 +173,12 @@ export async function POST(req: NextRequest) {
         String(orderDoc.invoiceNumber || orderDoc.id).replace(/^WT-WC-|^ord-wc-/i, '')
     );
     const bookingRef = orderDoc.waybillBookingRef || `WT-TE-${orderDoc.invoiceNumber || orderDoc.id}`;
-    const isCod =
-      orderDoc.paymentGateway === 'cash_cod' ||
-      String(orderDoc.paymentGatewayName || '').toLowerCase().includes('cod');
+    const codInfo = calculateCourierCodAmount({
+      rawOrderObj: orderDoc,
+      grossTotal: Number(orderDoc.grossTotal || 0),
+      existingAdvancePaid: orderDoc.advancePaid,
+      existingBalanceDue: orderDoc.balanceDue,
+    });
 
     const totalWeight = (orderDoc.items || []).reduce(
       (sum: number, it: any) => sum + 0.5 * (Number(it.quantity) || 1),
@@ -153,10 +196,11 @@ export async function POST(req: NextRequest) {
         (orderDoc.items || [])
           .map((i: any) => `${i.name || 'Item'} (x${i.quantity || 1})`)
           .join(', ') || 'WOWTEK Order',
-      codAmount: isCod ? Number(orderDoc.grossTotal || 0) : 0,
+      codAmount: codInfo.codAmount,
       weightKg: Math.max(0.5, totalWeight || 1.0),
-      note: `Manual Retry | Ref: ${bookingRef}`,
+      note: `${allowManualReviewBooking ? 'Manual Review Approved' : 'Manual Retry'} | Ref: ${bookingRef}`,
       overrideConfig: mongoConfig,
+      endpointOverrideUrl: devCourierOverride,
     });
 
     const attempts = Number(orderDoc.waybillAttempts || 0) + 1;
@@ -175,22 +219,25 @@ export async function POST(req: NextRequest) {
         destination: `${orderDoc.deliveryAddress}, ${orderDoc.city}`,
         district: teRes.district,
         cityId: teRes.cityId,
-        codAmount: isCod ? Number(orderDoc.grossTotal || 0) : 0,
+        codAmount: codInfo.codAmount,
         weightKg: Math.max(0.5, totalWeight || 1.0),
         status: 'Queued',
         bookingDate: `${new Date().toLocaleDateString('en-GB')} ${new Date().toLocaleTimeString([], {
           hour: '2-digit',
           minute: '2-digit',
         })}`,
-        courierNotes: `Live Trans Express Barcode Waybill (${teRes.trackingNumber}). Order #${wcOrderId}.`,
+        courierNotes: `Live Trans Express Barcode Waybill (${teRes.trackingNumber}). Order #${wcOrderId}. (${codInfo.codReason})`,
         labelPrinted: false,
         attemptCount: attempts,
+        smsStatus: 'PENDING',
       };
     }
 
     const updatedOrder: Order = {
       ...orderDoc,
       id: orderDoc.id,
+      courierDecision: createdWaybill ? 'COURIER_DELIVERY' : orderDoc.courierDecision,
+      courierCodAmount: codInfo.codAmount,
       waybillGenerated: Boolean(createdWaybill),
       waybillNumber: createdWaybill?.trackingNumber || orderDoc.waybillNumber,
       waybillId: createdWaybill?.id || orderDoc.waybillId,
@@ -202,6 +249,7 @@ export async function POST(req: NextRequest) {
         : teRes.timedOut
         ? 'INDETERMINATE_TIMEOUT'
         : 'FAILED',
+      courierSkipReason: createdWaybill ? undefined : orderDoc.courierSkipReason,
       waybillAttempts: attempts,
       waybillLastAttemptAt: nowIso,
       waybillBookingRef: bookingRef,
@@ -210,13 +258,19 @@ export async function POST(req: NextRequest) {
       updatedAt: nowIso,
     };
 
+    let atlasPersisted = false;
     if (mongoConn) {
-      const setData: any = { ...updatedOrder };
-      delete setData._id;
+      const setData: any = {};
+      for (const [k, v] of Object.entries(updatedOrder)) {
+        if (k === '_id' || v === undefined) continue;
+        setData[k] = v;
+      }
       const unsetData: any = {};
       if (createdWaybill) {
         delete setData.waybillError;
+        delete setData.courierSkipReason;
         unsetData.waybillError = '';
+        unsetData.courierSkipReason = '';
       }
       await mongoConn.db.collection('orders').updateOne(
         { id: updatedOrder.id },
@@ -232,6 +286,7 @@ export async function POST(req: NextRequest) {
           { upsert: true }
         );
       }
+      atlasPersisted = true;
     }
 
     saveServerOrder(updatedOrder);
@@ -239,6 +294,42 @@ export async function POST(req: NextRequest) {
     if (createdWaybill) {
       saveServerWaybill(createdWaybill);
       await saveWaybill(createdWaybill);
+    }
+
+    const dbPersisted = mongoConn ? atlasPersisted : true;
+    let smsResult: Awaited<ReturnType<typeof sendTransExpressTrackingSms>> | null = null;
+
+    if (createdWaybill?.trackingNumber && dbPersisted) {
+      smsResult = await sendTransExpressTrackingSms({
+        wcOrderId,
+        orderId: updatedOrder.id,
+        waybillId: createdWaybill.id,
+        trackingNumber: createdWaybill.trackingNumber,
+        customerName: updatedOrder.customerName || 'Customer',
+        fallbackPhone: updatedOrder.customerPhone,
+        overrideConfig: mongoConfig,
+        endpointOverrideUrl: devSmsOverride,
+      });
+
+      updatedOrder.smsStatus = smsResult.status;
+      updatedOrder.smsRecipient = smsResult.recipient;
+      updatedOrder.smsCampaignId = smsResult.campaignId;
+      updatedOrder.smsSentAt = smsResult.sentAt;
+      updatedOrder.smsRetryCount = smsResult.retryCount;
+      updatedOrder.smsError = smsResult.error;
+      updatedOrder.smsNotificationKey = smsResult.notificationKey;
+      updatedOrder.smsConfirmationSent = smsResult.status === 'SENT';
+
+      createdWaybill.smsStatus = smsResult.status;
+      createdWaybill.smsRecipient = smsResult.recipient;
+      createdWaybill.smsCampaignId = smsResult.campaignId;
+      createdWaybill.smsSentAt = smsResult.sentAt;
+      createdWaybill.smsRetryCount = smsResult.retryCount;
+      createdWaybill.smsError = smsResult.error;
+      createdWaybill.smsNotificationKey = smsResult.notificationKey;
+    }
+
+    if (createdWaybill) {
       broadcastLiveUpdate({ type: 'waybill_saved', waybill: createdWaybill, timestamp: nowIso });
     }
     broadcastLiveUpdate({ type: 'order_saved', order: updatedOrder, timestamp: nowIso });
@@ -251,6 +342,7 @@ export async function POST(req: NextRequest) {
       error: createdWaybill ? undefined : teRes.errorMessage,
       order: updatedOrder,
       waybill: createdWaybill,
+      smsResult,
     });
   } catch (err: any) {
     return NextResponse.json(

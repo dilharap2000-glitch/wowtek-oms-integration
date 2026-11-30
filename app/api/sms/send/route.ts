@@ -31,16 +31,35 @@ export async function POST(req: Request) {
     const body = await req.json();
     const { type, recipients, message, phone } = body;
 
-    // 1. .env.local එකෙන් හෝ direct System Config වලින් Credentials ලබා ගැනීම
-    const userId = process.env.SMSLENZ_USER_ID || '588';
-    const apiKey = process.env.SMSLENZ_API_KEY || '18dac005-2def-428f-b171-82644a249d87';
-    const senderId = process.env.SMSLENZ_SENDER_ID || 'WOWTEK';
+    // 1. Resolve SMSlenz credentials from env or MongoDB settings
+    const mongoConnForSettings = await connectToMongoDB().catch(() => null);
+    let mongoSmsConfig: Record<string, any> | null = null;
+    if (mongoConnForSettings) {
+      const settingsDoc = await mongoConnForSettings.db
+        .collection('settings')
+        .findOne({ id: 'app_settings' })
+        .catch(() => null);
+      mongoSmsConfig = settingsDoc?.apiConfig || null;
+    }
+
+    const userId =
+      process.env.SMSLENZ_USER_ID ||
+      (typeof mongoSmsConfig?.smsUserId === 'string' && mongoSmsConfig.smsUserId.trim()) ||
+      '588';
+    const apiKey =
+      process.env.SMSLENZ_API_KEY ||
+      (typeof mongoSmsConfig?.smsApiKey === 'string' && mongoSmsConfig.smsApiKey.trim()) ||
+      '18dac005-2def-428f-b171-82644a249d87';
+    const senderId =
+      process.env.SMSLENZ_SENDER_ID ||
+      (typeof mongoSmsConfig?.smsSenderId === 'string' && mongoSmsConfig.smsSenderId.trim()) ||
+      'WOWTEK';
 
     // Load customer directory from MongoDB (with serverStore fallback) to enrich {{name}} and {{source}}
     const customerDirectory = new Map<string, SmsRecipientContext>();
-    let mongoDb: Awaited<ReturnType<typeof connectToMongoDB>> = null;
+    let mongoDb: Awaited<ReturnType<typeof connectToMongoDB>> = mongoConnForSettings;
     try {
-      mongoDb = await connectToMongoDB();
+      if (!mongoDb) mongoDb = await connectToMongoDB();
       if (mongoDb) {
         const dbCustomers = await mongoDb.db.collection('customers').find({}).toArray();
         for (const c of dbCustomers) {

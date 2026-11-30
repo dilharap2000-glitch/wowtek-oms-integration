@@ -133,14 +133,24 @@ export interface Order {
   transactionId?: string;
   shippingMethod?: string;
   shippingMethodTitle?: string;
+  shippingInstanceId?: string;
   courierStatus?:
     | 'BOOKED'
     | 'FAILED'
     | 'COURIER_NOT_REQUIRED'
+    | 'MANUAL_REVIEW'
     | 'PENDING_RETRY'
     | 'BOOKING_IN_PROGRESS'
     | 'INDETERMINATE_TIMEOUT';
+  courierDecision?:
+    | 'COURIER_DELIVERY'
+    | 'STORE_PICKUP'
+    | 'NON_PHYSICAL_GIFT'
+    | 'MANUAL_REVIEW'
+    | 'UNPAID_SKIPPED';
+  courierDecisionReason?: string;
   courierSkipReason?: string;
+  courierCodAmount?: number;
   waybillAttempts?: number;
   waybillLastAttemptAt?: string;
   waybillBookingRef?: string;
@@ -345,6 +355,7 @@ export interface TransExpressWaybill {
 export type SmsTrackingStatus = 'PENDING' | 'SENT' | 'FAILED';
 
 export interface SmsNotificationRecord {
+  id?: string;
   notificationKey: string;
   wcOrderId: string;
   orderId: string;
@@ -406,6 +417,8 @@ export interface ApiIntegrationConfig {
   woocommerceConsumerKey: string;
   woocommerceConsumerSecret: string;
   woocommerceWebhookSecret: string;
+  wooCourierShippingMethodIds?: string[];
+  wooPickupShippingMethodIds?: string[];
   pickmeMerchantId: string;
   pickmeApiKey: string;
   pickmeBranchId: string;
@@ -491,6 +504,10 @@ export interface WebhookEvent {
   status: 'success' | 'failed' | 'processing' | 'skipped';
   skipReason?: string;
   orderStatus?: string;
+  shippingMethod?: string;
+  shippingMethodTitle?: string;
+  shippingInstanceId?: string;
+  courierDecision?: string;
   waybillId?: string;
   waybillNumber?: string;
   waybillError?: string;

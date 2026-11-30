@@ -13,6 +13,11 @@ import {
   isUsableTransExpressValue,
   validateTransExpressUrl,
 } from '@/lib/transExpress';
+import {
+  DEFAULT_COURIER_SHIPPING_METHOD_IDS,
+  DEFAULT_PICKUP_SHIPPING_METHOD_IDS,
+  parseConfiguredMethodIdList,
+} from '@/lib/deliveryClassifier';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,6 +45,11 @@ function redactApiConfigForClient(apiConfig: Record<string, any> | null | undefi
 
   const hasTransExpressApiKey = Boolean(cleanBearerToken(apiConfig.transExpressApiKey));
   const hasTransExpressPassword = isUsableTransExpressValue(apiConfig.transExpressPassword);
+  const rawSmsKey = typeof apiConfig.smsApiKey === 'string' ? apiConfig.smsApiKey.trim() : '';
+  const hasSmsApiKey =
+    Boolean(rawSmsKey) &&
+    rawSmsKey.toLowerCase() !== 'smslenz_live_token_77192' &&
+    rawSmsKey.toLowerCase() !== 'your_smslenz_api_key_here';
 
   const {
     uberEatsClientSecret: _s1,
@@ -53,6 +63,7 @@ function redactApiConfigForClient(apiConfig: Record<string, any> | null | undefi
     uberAccessToken: _t2,
     transExpressApiKey: _te1,
     transExpressPassword: _te2,
+    smsApiKey: _sms1,
     ...safeConfig
   } = apiConfig;
 
@@ -61,6 +72,14 @@ function redactApiConfigForClient(apiConfig: Record<string, any> | null | undefi
 
   return {
     ...safeConfig,
+    wooCourierShippingMethodIds: parseConfiguredMethodIdList(
+      safeConfig.wooCourierShippingMethodIds,
+      DEFAULT_COURIER_SHIPPING_METHOD_IDS
+    ),
+    wooPickupShippingMethodIds: parseConfiguredMethodIdList(
+      safeConfig.wooPickupShippingMethodIds,
+      DEFAULT_PICKUP_SHIPPING_METHOD_IDS
+    ),
     uberEatsClientId: cleanedClientId,
     oauthClientId: cleanedClientId,
     uberEatsClientSecret: '',
@@ -79,6 +98,8 @@ function redactApiConfigForClient(apiConfig: Record<string, any> | null | undefi
     transExpressApiKeyConfigured: hasTransExpressApiKey,
     transExpressPassword: '',
     transExpressPasswordConfigured: hasTransExpressPassword,
+    smsApiKey: '',
+    smsApiKeyConfigured: hasSmsApiKey || Boolean(process.env.SMSLENZ_API_KEY?.trim()),
     transExpressEnv:
       safeConfig.transExpressEnv === 'sandbox' || safeConfig.transExpressEnv === 'production'
         ? safeConfig.transExpressEnv
@@ -158,6 +179,8 @@ export async function POST(req: NextRequest) {
             transExpressApiKeyConfigured: _ignoredTeFlag,
             transExpressPassword: incomingTePassword,
             transExpressPasswordConfigured: _ignoredTePwdFlag,
+            smsApiKey: incomingSmsKey,
+            smsApiKeyConfigured: _ignoredSmsFlag,
             ...restIncoming
           } = apiConfig as Record<string, any>;
 
@@ -251,6 +274,47 @@ export async function POST(req: NextRequest) {
             mergedConfig.transExpressPassword = existingApiConfig.transExpressPassword;
           } else {
             delete mergedConfig.transExpressPassword;
+          }
+
+          // SMSlenz secret preservation
+          const cleanedSmsKey = typeof incomingSmsKey === 'string' ? incomingSmsKey.trim() : '';
+          if (
+            cleanedSmsKey &&
+            cleanedSmsKey !== 'smslenz_live_token_77192' &&
+            cleanedSmsKey !== 'your_smslenz_api_key_here'
+          ) {
+            mergedConfig.smsApiKey = cleanedSmsKey;
+          } else if (
+            typeof existingApiConfig.smsApiKey === 'string' &&
+            existingApiConfig.smsApiKey.trim()
+          ) {
+            mergedConfig.smsApiKey = existingApiConfig.smsApiKey.trim();
+          } else {
+            delete mergedConfig.smsApiKey;
+          }
+
+          if (restIncoming.wooCourierShippingMethodIds !== undefined) {
+            mergedConfig.wooCourierShippingMethodIds = parseConfiguredMethodIdList(
+              restIncoming.wooCourierShippingMethodIds,
+              DEFAULT_COURIER_SHIPPING_METHOD_IDS
+            );
+          } else if (existingApiConfig.wooCourierShippingMethodIds) {
+            mergedConfig.wooCourierShippingMethodIds = parseConfiguredMethodIdList(
+              existingApiConfig.wooCourierShippingMethodIds,
+              DEFAULT_COURIER_SHIPPING_METHOD_IDS
+            );
+          }
+
+          if (restIncoming.wooPickupShippingMethodIds !== undefined) {
+            mergedConfig.wooPickupShippingMethodIds = parseConfiguredMethodIdList(
+              restIncoming.wooPickupShippingMethodIds,
+              DEFAULT_PICKUP_SHIPPING_METHOD_IDS
+            );
+          } else if (existingApiConfig.wooPickupShippingMethodIds) {
+            mergedConfig.wooPickupShippingMethodIds = parseConfiguredMethodIdList(
+              existingApiConfig.wooPickupShippingMethodIds,
+              DEFAULT_PICKUP_SHIPPING_METHOD_IDS
+            );
           }
 
           updatePayload.apiConfig = mergedConfig;

@@ -52,7 +52,12 @@ export function isUsableTransExpressValue(val: unknown): val is string {
 
 export function cleanBearerToken(raw: unknown): string {
   if (!isUsableTransExpressValue(raw)) return '';
-  return raw.trim().replace(/^Bearer\s+/i, '').trim();
+  return raw
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .replace(/^Bearer\s+/i, '')
+    .replace(/[\r\n]+/g, '')
+    .trim();
 }
 
 export function maskSecretPreview(secret: string): string {
@@ -330,6 +335,7 @@ async function loginAndGetBearerToken(
         headers: {
           Accept: 'application/json',
           'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
         },
         body: JSON.stringify({ email: creds.email, password: creds.password }),
         signal: controller.signal,
@@ -495,6 +501,7 @@ export interface TransExpressBookingInput {
   explicitCityId?: number;
   note?: string;
   overrideConfig?: Partial<ApiIntegrationConfig> | null;
+  endpointOverrideUrl?: string;
 }
 
 export interface TransExpressBookingResult {
@@ -536,7 +543,10 @@ export async function bookTransExpressWaybill(
     defaultCityId: creds.defaultCityId,
   });
 
-  const redactedRequestRef = `${input.bookingRef} | ${creds.uploadUrl} | src:${creds.credentialSource}`;
+  const uploadUrl = input.endpointOverrideUrl
+    ? validateTransExpressUrl(input.endpointOverrideUrl)
+    : creds.uploadUrl;
+  const redactedRequestRef = `${input.bookingRef} | ${uploadUrl} | src:${creds.credentialSource}`;
 
   if (!creds.hasCredentials) {
     return {
@@ -591,11 +601,12 @@ export async function bookTransExpressWaybill(
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 10_000);
     try {
-      const res = await fetch(creds.uploadUrl, {
+      const res = await fetch(uploadUrl, {
         method: 'POST',
         headers: {
           Accept: 'application/json',
           'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
           Authorization: `Bearer ${tokenToUse}`,
         },
         body: JSON.stringify(payload),
@@ -611,11 +622,28 @@ export async function bookTransExpressWaybill(
   try {
     let { res, text } = await executePost(bearerToken);
 
-    // If initial token failed with 401 AND login credentials are also configured, refresh token once cleanly
-    if (res.status === 401 && creds.email && creds.password) {
+    // If initial token failed with 401/403 AND login credentials are also configured, refresh token once cleanly
+    if ((res.status === 401 || res.status === 403) && creds.email && creds.password) {
       const refreshed = await loginAndGetBearerToken(creds, true);
       if (refreshed.token && refreshed.token !== bearerToken) {
         bearerToken = refreshed.token;
+        ({ res, text } = await executePost(bearerToken));
+      }
+    }
+
+    // In 'auto' mode, if a stale MongoDB token returned 401/403 and a valid env token exists, recover via env token
+    if (
+      (res.status === 401 || res.status === 403) &&
+      creds.authSourceMode === 'auto' &&
+      creds.credentialSource === 'mongo'
+    ) {
+      const envFallbackToken =
+        cleanBearerToken(process.env.TRANS_EXPRESS_API_KEY) ||
+        cleanBearerToken(process.env.TRANS_EXPRESS_CLIENT_TOKEN) ||
+        cleanBearerToken(process.env.TRANS_EXPRESS_TOKEN) ||
+        cleanBearerToken(process.env.TRANS_EXPRESS_BEARER_TOKEN);
+      if (envFallbackToken && envFallbackToken !== bearerToken) {
+        bearerToken = envFallbackToken;
         ({ res, text } = await executePost(bearerToken));
       }
     }
@@ -795,19 +823,35 @@ export async function testTransExpressConnection(
   let lastStatus = 0;
   let lastBody = '';
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
-    const res = await fetch(creds.uploadUrl, {
-      method: 'POST',
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${tokenToTest}`,
-      },
-      body: JSON.stringify({}),
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
+    const executePing = async (token: string) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      try {
+        return await fetch(creds.uploadUrl, {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({}),
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    let res = await executePing(tokenToTest);
+    if ((res.status === 401 || res.status === 403) && creds.email && creds.password) {
+      const refreshed = await loginAndGetBearerToken(creds, true);
+      if (refreshed.token && refreshed.token !== tokenToTest) {
+        tokenToTest = refreshed.token;
+        res = await executePing(tokenToTest);
+      }
+    }
+
     lastStatus = res.status;
     const contentType = res.headers.get('content-type') || '';
     lastBody = (await res.text()).slice(0, 240);

@@ -228,11 +228,22 @@ export async function POST(req: NextRequest) {
         : { id: parsedData[0] }
       : parsedData.order || parsedData.data || parsedData;
 
+    const devCourierOverride =
+      process.env.NODE_ENV !== 'production'
+        ? req.headers.get('x-wowtek-test-courier-url') || undefined
+        : undefined;
+    const devSmsOverride =
+      process.env.NODE_ENV !== 'production'
+        ? req.headers.get('x-wowtek-test-sms-url') || undefined
+        : undefined;
+
     const result = await processWooOrderWithCourier({
       rawOrderObj,
       source: 'woocommerce',
       eventTopic: topicHeader,
       signatureReason: sigCheck.reason,
+      endpointOverrideUrl: devCourierOverride,
+      smsEndpointOverrideUrl: devSmsOverride,
     });
 
     if (result.action === 'skipped_unpaid_or_status') {
@@ -255,6 +266,8 @@ export async function POST(req: NextRequest) {
         message:
           result.action === 'excluded_not_required'
             ? `Order ${order?.invoiceNumber} imported (${result.reason}).`
+            : result.action === 'manual_review'
+            ? `Order ${order?.invoiceNumber} queued for Manual Review (${result.reason}).`
             : result.action === 'already_booked'
             ? `Duplicate prevented: Order ${order?.invoiceNumber} already has waybill ${order?.waybillNumber}.`
             : `Webhook received and processed for Order ID: ${order?.invoiceNumber}`,
@@ -265,6 +278,11 @@ export async function POST(req: NextRequest) {
               status: order.status,
               grossTotal: order.grossTotal,
               customerName: order.customerName,
+              shippingMethod: order.shippingMethod || null,
+              shippingInstanceId: order.shippingInstanceId || null,
+              shippingMethodTitle: order.shippingMethodTitle || null,
+              courierDecision: order.courierDecision || null,
+              courierCodAmount: order.courierCodAmount ?? null,
               waybillGenerated: order.waybillGenerated,
               waybillNumber: order.waybillNumber || null,
               waybillId: order.waybillId || null,
@@ -272,6 +290,10 @@ export async function POST(req: NextRequest) {
               waybillError: order.waybillError || null,
               courierStatus: order.courierStatus || null,
               courierSkipReason: order.courierSkipReason || null,
+              smsStatus: order.smsStatus || null,
+              smsRecipient: order.smsRecipient || null,
+              smsCampaignId: order.smsCampaignId || null,
+              smsError: order.smsError || null,
             }
           : null,
         pipeline: {
@@ -281,6 +303,14 @@ export async function POST(req: NextRequest) {
                   success: true,
                   skipped: true,
                   courierStatus: 'COURIER_NOT_REQUIRED',
+                  reason: result.reason,
+                  apiDispatched: false,
+                }
+              : result.action === 'manual_review'
+              ? {
+                  success: true,
+                  manualReview: true,
+                  courierStatus: 'MANUAL_REVIEW',
                   reason: result.reason,
                   apiDispatched: false,
                 }
@@ -306,8 +336,12 @@ export async function POST(req: NextRequest) {
                 },
           smslenz: {
             dispatched: result.smsSent,
+            status: result.smsStatus || (result.smsSent ? 'SENT' : undefined),
             recipient: result.smsRecipient,
-            messageId: result.smsMessageId,
+            campaignId: result.smsCampaignId || result.smsMessageId,
+            messageId: result.smsCampaignId || result.smsMessageId,
+            duplicatePrevented: result.smsDuplicatePrevented || false,
+            error: result.smsError,
           },
         },
         signatureVerification: sigCheck,
@@ -364,7 +398,7 @@ export async function GET() {
     {
       status: 'online',
       service: 'WOWTEK Pro WooCommerce Webhook Listener',
-      version: '4.0.0 (Eligible + Idempotent Trans Express Auto-Waybill)',
+      version: '5.0.0 (Delivery-Method-Based Trans Express + Post-DB SMSlenz)',
       listenerUrl: '/api/webhooks/woocommerce',
       configuredStoreUrl: config.woocommerceUrl || 'https://store.wowtek.lk',
       webhookSecretConfigured: Boolean(
@@ -378,10 +412,10 @@ export async function GET() {
         'webhook.ping',
       ],
       statusFilterPolicy:
-        "STRICT: Only paid/confirmed 'processing' orders with physical delivery items book Trans Express waybills. Pending/unpaid orders are skipped. Store Pickup and Gift/digital items are marked COURIER_NOT_REQUIRED.",
+        "DELIVERY-METHOD-BASED: Paid/processing orders classify by WooCommerce shipping method (not payment gateway). Courier Delivery books Trans Express regardless of payment method (COD=balance, Prepaid=0); Store Pickup skips courier & SMS; Unknown methods enter MANUAL_REVIEW.",
       autoPipelineActive: {
         transExpressCourier: 'https://portal.transexpress.lk/api/orders/upload/single-auto',
-        smslenzInstantSms: '07X Customer Confirmation Dispatch',
+        smslenzInstantSms: 'https://www.smslenz.lk/api/send-sms (+94 post-persistence tracking SMS)',
         liveDashboardBroadcast: 'Zero-latency SSE stream (/api/webhooks/stream) & polling',
       },
     },

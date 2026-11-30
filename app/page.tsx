@@ -336,6 +336,30 @@ export default function WowtekProApp() {
                   (w) => w.id !== data.waybill.id && w.trackingNumber !== data.waybill.trackingNumber
                 ),
               ]);
+            } else if (data.type === 'sms_tracking_updated') {
+              setOrders((prev) =>
+                prev.map((o) =>
+                  o.id === data.orderId || o.waybillNumber === data.trackingNumber
+                    ? {
+                        ...o,
+                        smsStatus: data.smsStatus,
+                        smsCampaignId: data.campaignId || o.smsCampaignId,
+                        smsConfirmationSent: data.smsStatus === 'SENT',
+                      }
+                    : o
+                )
+              );
+              setWaybills((prev) =>
+                prev.map((w) =>
+                  w.id === data.waybillId || w.trackingNumber === data.trackingNumber
+                    ? {
+                        ...w,
+                        smsStatus: data.smsStatus,
+                        smsCampaignId: data.campaignId || w.smsCampaignId,
+                      }
+                    : w
+                )
+              );
             } else if (data.type === 'events_cleared') {
               if (Array.isArray(data.webhookEvents)) {
                 setWebhookEvents(data.webhookEvents);
@@ -712,7 +736,8 @@ export default function WowtekProApp() {
   };
 
   const handleRetryWaybill = async (
-    order: Order
+    order: Order,
+    options?: { allowManualReviewBooking?: boolean }
   ): Promise<{ ok: boolean; message?: string; error?: string }> => {
     try {
       const res = await fetch('/api/waybills/retry', {
@@ -721,6 +746,7 @@ export default function WowtekProApp() {
         body: JSON.stringify({
           orderId: order.id || order.invoiceNumber,
           invoiceNumber: order.invoiceNumber,
+          allowManualReviewBooking: Boolean(options?.allowManualReviewBooking),
         }),
       });
       const data = await res.json();
@@ -751,6 +777,59 @@ export default function WowtekProApp() {
       return {
         ok: false,
         error: err?.message || 'Failed to retry Trans Express booking.',
+      };
+    }
+  };
+
+  const handleResendTrackingSms = async (params: {
+    waybillId?: string;
+    orderId?: string;
+    trackingNumber?: string;
+    adminToken: string;
+  }): Promise<{ ok: boolean; statusCode: number; message?: string; error?: string }> => {
+    try {
+      const res = await fetch('/api/waybills/resend-sms', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${params.adminToken}`,
+        },
+        body: JSON.stringify({
+          waybillId: params.waybillId,
+          orderId: params.orderId,
+          trackingNumber: params.trackingNumber,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (data?.order) {
+        setOrders((prev) => [
+          data.order,
+          ...prev.filter(
+            (o) => o.id !== data.order.id && o.invoiceNumber !== data.order.invoiceNumber
+          ),
+        ]);
+      }
+      if (data?.waybill) {
+        setWaybills((prev) => [
+          data.waybill,
+          ...prev.filter(
+            (w) =>
+              w.id !== data.waybill.id && w.trackingNumber !== data.waybill.trackingNumber
+          ),
+        ]);
+      }
+      void syncServerData(true);
+      return {
+        ok: Boolean(data?.ok),
+        statusCode: res.status,
+        message: data?.message,
+        error: data?.error,
+      };
+    } catch (err: any) {
+      return {
+        ok: false,
+        statusCode: 500,
+        error: err?.message || 'Failed to resend customer tracking SMS.',
       };
     }
   };
@@ -1359,6 +1438,7 @@ export default function WowtekProApp() {
                 onDeleteWaybill={handleDeleteWaybill}
                 onOrderStatusSync={handleSyncOrderStatus}
                 onRetryWaybill={handleRetryWaybill}
+                onResendTrackingSms={handleResendTrackingSms}
               />
             )}
 

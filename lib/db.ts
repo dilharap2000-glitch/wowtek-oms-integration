@@ -45,6 +45,22 @@ const INITIAL_API_CONFIG: ApiIntegrationConfig = {
   woocommerceConsumerKey: 'ck_7f99148d9a20078b671a5c68dfb9101',
   woocommerceConsumerSecret: 'cs_8819024fba99165b4c107e3240a1b9',
   woocommerceWebhookSecret: 'whsec_99182a4c90',
+  wooCourierShippingMethodIds: [
+    'flat_rate',
+    'free_shipping',
+    'transexpress',
+    'trans_express',
+    'courier',
+    'courier_delivery',
+    'flexible_shipping',
+  ],
+  wooPickupShippingMethodIds: [
+    'local_pickup',
+    'store_pickup',
+    'self_pickup',
+    'pickup_location',
+    'wc_pickup_store',
+  ],
   pickmeMerchantId: 'MERCH-PKM-COL-4491',
   pickmeApiKey: 'pkm_live_9a87d091fb726c11a',
   pickmeBranchId: 'BR-BAMBALAPITIYA-01',
@@ -69,6 +85,7 @@ const INITIAL_API_CONFIG: ApiIntegrationConfig = {
   smsGatewayProvider: 'SMSlenz',
   smsUserId: '588',
   smsApiKey: '',
+  smsApiKeyConfigured: false,
   smsSenderId: 'WOWTEK',
   smsAutoNotifyWarranty: true,
   smsAutoNotifyOrder: true,
@@ -1124,6 +1141,7 @@ export async function getApiConfig(): Promise<ApiIntegrationConfig> {
             uberEatsWebhookSecret: '',
             transExpressApiKey: '',
             transExpressPassword: '',
+            smsApiKey: '',
           };
           if (updated.uberEatsClientId === 'custom_oauth_client_9941' || updated.uberEatsClientId === 'uber_client_id_lk_881920') {
             updated.uberEatsClientId = '';
@@ -1156,6 +1174,9 @@ export async function saveApiConfig(config: ApiIntegrationConfig): Promise<ApiIn
     transExpressPassword: '',
     transExpressPasswordConfigured:
       Boolean(config.transExpressPassword?.trim()) || Boolean(config.transExpressPasswordConfigured),
+    smsApiKey: '',
+    smsApiKeyConfigured:
+      Boolean(config.smsApiKey?.trim()) || Boolean(config.smsApiKeyConfigured),
   };
 
   const mock = initMockDb();
@@ -1179,6 +1200,7 @@ export async function saveApiConfig(config: ApiIntegrationConfig): Promise<ApiIn
             uberEatsWebhookSecret: '',
             transExpressApiKey: '',
             transExpressPassword: '',
+            smsApiKey: '',
           };
           mock.apiConfig = updated;
           persistMockDb();
