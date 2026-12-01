@@ -1,5 +1,9 @@
 import { ApiIntegrationConfig, OrderStatus } from '@/types';
-import { isCodPaymentMethod } from '@/lib/deliveryClassifier';
+import {
+  classifyWooDeliveryMethod,
+  DeliveryClassification,
+  isCodPaymentMethod,
+} from '@/lib/deliveryClassifier';
 
 export const KNOWN_PLACEHOLDER_WC_URLS = new Set([
   'https://store.wowtek.lk',
@@ -24,7 +28,8 @@ export interface WooRestCredentials {
   wcUrl: string;
   wcKey: string;
   wcSecret: string;
-  source: 'test_override' | 'env' | 'mongo' | 'none';
+  source: 'test_override' | 'env' | 'mongo' | 'env_incomplete' | 'none';
+  missingEnvVars?: string[];
 }
 
 export interface WooPaymentTruth {
@@ -128,16 +133,15 @@ export function resolveWooRestCredentials(
   const mongoKey = (apiConfig?.woocommerceConsumerKey || '').trim();
   const mongoSecret = (apiConfig?.woocommerceConsumerSecret || '').trim();
 
+  const isNonPlaceholderUrl = (u: string) =>
+    Boolean(u && !KNOWN_PLACEHOLDER_WC_URLS.has(u.toLowerCase()) && validateSafeWooOrigin(u, allowDevLocal));
+  const isNonPlaceholderKey = (k: string) =>
+    Boolean(k && !KNOWN_PLACEHOLDER_WC_KEYS.has(k.toLowerCase()));
+  const isNonPlaceholderSecret = (s: string) =>
+    Boolean(s && !KNOWN_PLACEHOLDER_WC_SECRETS.has(s.toLowerCase()));
+
   const isUsableSet = (u: string, k: string, s: string) =>
-    Boolean(
-      u &&
-        k &&
-        s &&
-        !KNOWN_PLACEHOLDER_WC_URLS.has(u.toLowerCase()) &&
-        !KNOWN_PLACEHOLDER_WC_KEYS.has(k.toLowerCase()) &&
-        !KNOWN_PLACEHOLDER_WC_SECRETS.has(s.toLowerCase()) &&
-        Boolean(validateSafeWooOrigin(u, allowDevLocal))
-    );
+    Boolean(isNonPlaceholderUrl(u) && isNonPlaceholderKey(k) && isNonPlaceholderSecret(s));
 
   if (isUsableSet(envUrl, envKey, envSecret)) {
     return {
@@ -146,6 +150,27 @@ export function resolveWooRestCredentials(
       wcKey: envKey,
       wcSecret: envSecret,
       source: 'env',
+    };
+  }
+
+  // Never silently fall back to stale MongoDB credentials if any WooCommerce environment variable is configured
+  const hasAnyEnvPresence =
+    Boolean(envUrl && !KNOWN_PLACEHOLDER_WC_URLS.has(envUrl.toLowerCase())) ||
+    isNonPlaceholderKey(envKey) ||
+    isNonPlaceholderSecret(envSecret);
+
+  if (hasAnyEnvPresence) {
+    const missingEnvVars: string[] = [];
+    if (!isNonPlaceholderUrl(envUrl)) missingEnvVars.push('WC_URL');
+    if (!isNonPlaceholderKey(envKey)) missingEnvVars.push('WC_CONSUMER_KEY');
+    if (!isNonPlaceholderSecret(envSecret)) missingEnvVars.push('WC_CONSUMER_SECRET');
+    return {
+      configured: false,
+      wcUrl: validateSafeWooOrigin(envUrl, allowDevLocal) || '',
+      wcKey: '',
+      wcSecret: '',
+      source: 'env_incomplete',
+      missingEnvVars,
     };
   }
 
@@ -259,9 +284,31 @@ export function mergeAuthoritativeWooOrder(remoteOrder: any, fallbackContext?: a
   };
 }
 
+export interface WooOrderProbeSummary {
+  wcOrderId: string;
+  orderNumber: string;
+  wcStatus: string;
+  paymentMethod: string;
+  paymentMethodTitle: string;
+  shippingMethods: Array<{
+    methodId: string;
+    methodTitle: string;
+    instanceId: string;
+  }>;
+  deliveryClassification: DeliveryClassification;
+  isPaid: boolean;
+  paymentStatusLabel: WooPaymentTruth['paymentStatusLabel'];
+  datePaid: string | null;
+  dateModified: string | null;
+  transactionIdPresent: boolean;
+  total: string;
+  currency: string;
+}
+
 export async function testWooRestConnection(
   apiConfig?: Partial<ApiIntegrationConfig> | null,
-  overrideBaseUrl?: string
+  overrideBaseUrl?: string,
+  orderId?: string | number
 ): Promise<{
   ok: boolean;
   configured: boolean;
@@ -270,27 +317,53 @@ export async function testWooRestConnection(
   httpStatus?: number;
   message: string;
   details?: string;
+  missingEnvVars?: string[];
+  orderProbe?: WooOrderProbeSummary;
 }> {
   const creds = resolveWooRestCredentials(apiConfig, overrideBaseUrl);
   if (!creds.configured) {
+    const isIncompleteEnv = creds.source === 'env_incomplete';
     return {
       ok: false,
       configured: false,
       source: creds.source,
-      storeUrl: apiConfig?.woocommerceUrl || '',
+      storeUrl: creds.wcUrl || '',
       httpStatus: 400,
-      message:
-        'WooCommerce REST API credentials are not configured (replace placeholder URL / Consumer Key / Consumer Secret in Integrations or set WC_URL, WC_CONSUMER_KEY, WC_CONSUMER_SECRET).',
+      missingEnvVars: creds.missingEnvVars,
+      message: isIncompleteEnv
+        ? `Incomplete WooCommerce environment configuration (missing/invalid: ${(creds.missingEnvVars || []).join(', ')}). Refusing to fall back silently to stale MongoDB credentials.`
+        : 'WooCommerce REST API credentials are not configured (set WC_URL, WC_CONSUMER_KEY, WC_CONSUMER_SECRET or save them in Integrations).',
+    };
+  }
+
+  const cleanOrderId =
+    orderId !== undefined && orderId !== null
+      ? String(orderId).trim().replace(/^#/, '')
+      : '';
+  if (cleanOrderId && !/^[A-Za-z0-9_-]{1,64}$/.test(cleanOrderId)) {
+    return {
+      ok: false,
+      configured: true,
+      source: creds.source,
+      storeUrl: creds.wcUrl,
+      httpStatus: 400,
+      message: 'Invalid WooCommerce Order ID format.',
     };
   }
 
   try {
-    const url = new URL(`${creds.wcUrl}/wp-json/wc/v3/orders`);
-    url.searchParams.set('per_page', '1');
+    const endpointPath = cleanOrderId
+      ? `/wp-json/wc/v3/orders/${encodeURIComponent(cleanOrderId)}`
+      : '/wp-json/wc/v3/orders';
+    const url = new URL(`${creds.wcUrl}${endpointPath}`);
+    if (!cleanOrderId) {
+      url.searchParams.set('per_page', '1');
+    }
     const auth = Buffer.from(`${creds.wcKey}:${creds.wcSecret}`).toString('base64');
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
     const res = await fetch(url.toString(), {
+      method: 'GET',
       headers: {
         Authorization: `Basic ${auth}`,
         Accept: 'application/json',
@@ -300,17 +373,69 @@ export async function testWooRestConnection(
     clearTimeout(timer);
 
     if (!res.ok) {
+      let safeErrCode = '';
+      try {
+        const errBody = await res.json();
+        if (typeof errBody?.code === 'string') safeErrCode = errBody.code;
+      } catch {
+        // Ignore non-JSON error payloads
+      }
       return {
         ok: false,
         configured: true,
         source: creds.source,
         storeUrl: creds.wcUrl,
         httpStatus: res.status,
-        message: `WooCommerce REST API returned HTTP ${res.status}`,
+        message: cleanOrderId
+          ? `WooCommerce REST order #${cleanOrderId} request failed (HTTP ${res.status})`
+          : `WooCommerce REST API returned HTTP ${res.status}`,
         details:
           res.status === 401 || res.status === 403
-            ? 'Check Read/Write permissions on Consumer Key and Consumer Secret.'
-            : 'Verify Store Base URL supports /wp-json/wc/v3/orders.',
+            ? `Authentication rejected (${safeErrCode || 'check Read/Write permissions on Consumer Key & Secret'}).`
+            : res.status === 404 && cleanOrderId
+            ? `Order #${cleanOrderId} was not found (${safeErrCode || 'verify WooCommerce order ID'}).`
+            : `Store: ${creds.wcUrl} · Verify Store Base URL supports /wp-json/wc/v3/orders.${safeErrCode ? ` (${safeErrCode})` : ''}`,
+      };
+    }
+
+    const payload = await res.json();
+
+    if (cleanOrderId) {
+      const paymentTruth = determineWooPaymentTruth(payload);
+      const delivery = classifyWooDeliveryMethod(payload, apiConfig);
+      const shippingLines = Array.isArray(payload?.shipping_lines)
+        ? payload.shipping_lines.map((s: any) => ({
+            methodId: String(s?.method_id || ''),
+            methodTitle: String(s?.method_title || ''),
+            instanceId: String(s?.instance_id || ''),
+          }))
+        : [];
+      const orderProbe: WooOrderProbeSummary = {
+        wcOrderId: String(payload?.id || cleanOrderId),
+        orderNumber: String(payload?.number || payload?.id || cleanOrderId),
+        wcStatus: paymentTruth.wcStatus,
+        paymentMethod: String(payload?.payment_method || ''),
+        paymentMethodTitle: String(payload?.payment_method_title || payload?.payment_method || ''),
+        shippingMethods: shippingLines,
+        deliveryClassification: delivery.classification,
+        isPaid: paymentTruth.isPaid,
+        paymentStatusLabel: paymentTruth.paymentStatusLabel,
+        datePaid: paymentTruth.datePaid,
+        dateModified: paymentTruth.dateModified,
+        transactionIdPresent: Boolean(paymentTruth.transactionId),
+        total: String(payload?.total ?? ''),
+        currency: String(payload?.currency ?? ''),
+      };
+
+      return {
+        ok: true,
+        configured: true,
+        source: creds.source,
+        storeUrl: creds.wcUrl,
+        httpStatus: res.status,
+        message: `Verified WooCommerce order #${orderProbe.orderNumber} via ${creds.source} (HTTP ${res.status} OK)`,
+        details: `Status: ${orderProbe.wcStatus} (${orderProbe.paymentStatusLabel}) · Payment: ${orderProbe.paymentMethodTitle || orderProbe.paymentMethod} · Shipping: ${shippingLines.map((s: any) => `${s.methodTitle || s.methodId}${s.instanceId ? `:${s.instanceId}` : ''}`).join(', ') || 'none'} (${orderProbe.deliveryClassification})`,
+        orderProbe,
       };
     }
 

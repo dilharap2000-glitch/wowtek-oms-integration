@@ -219,6 +219,7 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
     message: string;
     details?: string;
   } | null>(null);
+  const [wooTestOrderId, setWooTestOrderId] = useState('');
 
   const refreshUberRuntimeStatus = React.useCallback(async () => {
     try {
@@ -794,19 +795,14 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
     setTestingStatus((prev) => ({ ...prev, woocommerce: 'Checking REST API...' }));
     setWooPingResult(null);
     try {
-      const hasPendingCreds = Boolean(
-        config.woocommerceUrl?.trim() ||
-          config.woocommerceConsumerKey?.trim() ||
-          config.woocommerceConsumerSecret?.trim() ||
-          config.woocommerceWebhookSecret?.trim()
-      );
-      if (hasPendingCreds) {
-        await Promise.resolve(onSaveConfig(config));
-      }
+      const cleanProbeId = wooTestOrderId.trim().replace(/^#/, '');
       const res = await fetch('/api/integrations/woocommerce/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ apiConfig: config }),
+        body: JSON.stringify({
+          apiConfig: config,
+          ...(cleanProbeId ? { orderId: cleanProbeId } : {}),
+        }),
       });
       const data = await res.json();
       if (res.ok && data?.ok) {
@@ -1095,6 +1091,18 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
                     setConfig({ ...config, wooPickupShippingMethodIds: parsed });
                   }}
                   placeholder="local_pickup, store_pickup, self_pickup"
+                  className="w-full px-3 py-1.5 bg-[var(--bg-app)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] font-mono text-[11px] focus:outline-none focus:border-[var(--accent-primary)]"
+                />
+              </div>
+              <div>
+                <label className="block text-[var(--text-secondary)] font-medium mb-1">
+                  Read-Only Order Verify ID <span className="text-[10px] font-normal opacity-75">(optional, e.g. 11754)</span>
+                </label>
+                <input
+                  type="text"
+                  value={wooTestOrderId}
+                  onChange={(e) => setWooTestOrderId(e.target.value)}
+                  placeholder="Leave blank for /orders ping, or enter e.g. 11754"
                   className="w-full px-3 py-1.5 bg-[var(--bg-app)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] font-mono text-[11px] focus:outline-none focus:border-[var(--accent-primary)]"
                 />
               </div>

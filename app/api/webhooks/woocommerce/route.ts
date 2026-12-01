@@ -8,6 +8,7 @@ import {
 import { WebhookEvent } from '@/types';
 import { readServerApiConfigFromMongo } from '@/lib/transExpress';
 import { processWooOrderWithCourier } from '@/lib/wooCourierPipeline';
+import { resolveWooRestCredentials } from '@/lib/wooPaymentSync';
 
 export const dynamic = 'force-dynamic';
 
@@ -421,7 +422,8 @@ export async function GET() {
       service: 'WOWTEK Pro WooCommerce Webhook Listener',
       version: '5.0.0 (Delivery-Method-Based Trans Express + Post-DB SMSlenz)',
       listenerUrl: '/api/webhooks/woocommerce',
-      configuredStoreUrl: config.woocommerceUrl || 'https://store.wowtek.lk',
+      configuredStoreUrl:
+        resolveWooRestCredentials(config).wcUrl || config.woocommerceUrl || 'not_configured',
       webhookSecretConfigured: Boolean(
         process.env.WC_WEBHOOK_SECRET || config.woocommerceWebhookSecret
       ),
