@@ -604,17 +604,24 @@ export function determineWooPaymentTruth(rawOrderObj: any): WooPaymentTruth {
     hasNonEmptyMeta(metaList, /^(_paid_date|_date_paid|paid_at)$/i) ||
     hasNonEmptyMeta(
       metaList,
-      /^(_?mintpay_(purchase|order|transaction|txn|payment)_?(id|ref)|_?payzy_.*(id|ref)|_?payhere_.*(id|payment_id)|_?onepay_.*(id|ref)|_?transaction_id)$/i
+      /^(_?mintpay_(purchase|order|transaction|txn|payment)_?(id|ref)|_?payzy_.*(id|ref|tx|payment)|_?koko_.*(id|ref|order_id|txn|payment|token)|_?onepay_.*(id|ref|transaction|txn)|_?payhere_.*(id|payment_id|order)|_?ceypay_.*(id|ref|order_id|txn|qr|payment|hash)|_?transaction_id)$/i
     ) ||
     hasMetaStatusMatch(
       metaList,
-      /^(_?mintpay_?(payment_)?status|_?payzy_status|_?payhere_status|_?onepay_status|_?payment_status)$/i,
-      /^(paid|completed|approved|success|succeeded|settled)$/i
+      /^(_?mintpay_?(payment_)?status|_?payzy_?(payment_)?status|_?koko_?(payment_)?status|_?onepay_?(payment_)?status|_?payhere_?(payment_)?status|_?ceypay_?(payment_)?status|_?payment_status)$/i,
+      /^(paid|completed|approved|success|succeeded|settled|confirmed)$/i
     );
+
+  const hasMetaUnpaidOrFailedStatus = hasMetaStatusMatch(
+    metaList,
+    /^(_?mintpay_?(payment_)?status|_?payzy_?(payment_)?status|_?koko_?(payment_)?status|_?onepay_?(payment_)?status|_?payhere_?(payment_)?status|_?ceypay_?(payment_)?status|_?payment_status)$/i,
+    /^(pending|unpaid|failed|declined|cancelled|canceled|expired|error|on-hold|awaiting)$/i
+  );
 
   const explicitlyUnpaid =
     rawOrderObj?.is_paid === false ||
     rawOrderObj?.needs_payment === true ||
+    hasMetaUnpaidOrFailedStatus ||
     explicitPaymentStatus === 'unpaid' ||
     explicitPaymentStatus === 'pending' ||
     explicitPaymentStatus === 'failed' ||
@@ -736,7 +743,8 @@ export function determineWooPaymentTruth(rawOrderObj: any): WooPaymentTruth {
       if (
         explicitPaymentStatus === 'unpaid' ||
         explicitPaymentStatus === 'failed' ||
-        explicitPaymentStatus === 'cancelled'
+        explicitPaymentStatus === 'cancelled' ||
+        hasMetaUnpaidOrFailedStatus
       ) {
         return {
           wcStatus,
@@ -752,7 +760,7 @@ export function determineWooPaymentTruth(rawOrderObj: any): WooPaymentTruth {
           dateCompleted,
           dateModified,
           transactionId,
-          reason: `WooCommerce COD order reports '${explicitPaymentStatus}' despite status '${wcStatus}'.`,
+          reason: `WooCommerce COD order reports '${explicitPaymentStatus || 'unpaid'}' despite status '${wcStatus}'.`,
         };
       }
       const codPaidConfirmed = Boolean(hasPayloadPaidProof || wcStatus === 'completed');
@@ -777,18 +785,20 @@ export function determineWooPaymentTruth(rawOrderObj: any): WooPaymentTruth {
       };
     }
 
-    // Prepaid gateway (Mintpay, Payzy, OnePay, PayHere, Card, etc.):
-    // Do NOT assume 'processing' alone means paid without authoritative WooCommerce verification
-    // (date_paid, transaction_id, is_paid=true, needs_payment=false, or gateway paid meta).
-    if (explicitlyUnpaid || !hasPayloadPaidProof) {
+    // Prepaid gateways (Payzy, Mintpay, Koko, OnePay, PayHere, CeyPay, Card, etc.):
+    // Per WooCommerce paid-order semantics, 'processing' and 'completed' indicate payment confirmed
+    // UNLESS WooCommerce or gateway metadata explicitly indicates unpaid/pending/failed/cancelled.
+    // Additionally, wooEligibility still verifies via WooCommerce REST whenever paid proof metadata
+    // (date_paid / transaction_id) is absent so unverified plugins cannot slip through prematurely.
+    if (explicitlyUnpaid) {
       const detailReason =
         rawOrderObj?.is_paid === false
           ? 'WooCommerce reports is_paid=false'
           : rawOrderObj?.needs_payment === true
           ? 'WooCommerce reports needs_payment=true'
-          : explicitPaymentStatus
-          ? `WooCommerce order reports '${explicitPaymentStatus}'`
-          : `Missing payment proof (no date_paid, transaction_id, is_paid=true, or needs_payment=false)`;
+          : hasMetaUnpaidOrFailedStatus
+          ? 'Payment gateway metadata reports unpaid/failed/pending state'
+          : `WooCommerce order reports '${explicitPaymentStatus}'`;
       return {
         wcStatus,
         isPaid: false,
@@ -813,7 +823,7 @@ export function determineWooPaymentTruth(rawOrderObj: any): WooPaymentTruth {
       isCod: false,
       isFullyRefunded: false,
       refundedTotal,
-      hasPayloadPaidProof: true,
+      hasPayloadPaidProof,
       paymentStatusLabel: 'Paid',
       omsOrderStatus: wcStatus === 'completed' ? 'Completed' : 'Processing',
       shouldBookCourier: true,
@@ -824,7 +834,9 @@ export function determineWooPaymentTruth(rawOrderObj: any): WooPaymentTruth {
       reason:
         wcStatus === 'completed'
           ? 'WooCommerce order status is completed & payment verified.'
-          : 'WooCommerce prepaid payment verified in processing status.',
+          : hasPayloadPaidProof
+          ? 'WooCommerce prepaid payment verified in processing status.'
+          : 'WooCommerce confirmed paid order status (processing).',
     };
   }
 

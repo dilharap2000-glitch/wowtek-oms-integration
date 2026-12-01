@@ -10,9 +10,11 @@ import {
   Maximize2,
   ZoomOut,
   Truck,
+  ImageDown,
 } from 'lucide-react';
 import { Order, Product, TransExpressWaybill } from '@/types';
 import { generateCode128Bars } from '@/lib/barcode128';
+import { downloadWaybillAsImage } from '@/lib/waybillImageDownload';
 
 interface ThermalWaybillModalProps {
   order?: Order | null;
@@ -170,6 +172,24 @@ export const ThermalWaybillModal: React.FC<ThermalWaybillModalProps> = ({
     navigator.clipboard.writeText(trackingNumber);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleDownloadWaybillImage = async (format: '4x6' | 'a4') => {
+    setDownloading(true);
+    try {
+      const lookupId =
+        resolvedWaybill?.trackingNumber || resolvedWaybill?.id || resolvedOrder?.id || trackingNumber;
+      const result = await downloadWaybillAsImage({
+        lookupId,
+        trackingNumber,
+        format,
+      });
+      if (result.ok && resolvedWaybill?.id && onMarkPrinted) {
+        onMarkPrinted(resolvedWaybill.id);
+      }
+    } finally {
+      setDownloading(false);
+    }
   };
 
   const handleDownloadWaybill = async (format: '4x6' | 'a4') => {
@@ -621,12 +641,23 @@ export const ThermalWaybillModal: React.FC<ThermalWaybillModalProps> = ({
               <span className="hidden sm:inline">{copied ? 'Copied' : 'Copy TE#'}</span>
             </button>
 
+            {/* Download 4x6 Waybill Image (PNG) */}
+            <button
+              onClick={() => handleDownloadWaybillImage('4x6')}
+              disabled={downloading}
+              className="px-2.5 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-600 hover:text-white text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-50"
+              title="Download 4x6 Waybill as PNG Image"
+            >
+              <ImageDown className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Download PNG</span>
+            </button>
+
             {/* Download 4x6 Waybill */}
             <button
               onClick={() => handleDownloadWaybill('4x6')}
               disabled={downloading}
               className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-app)] text-xs font-medium transition-colors flex items-center gap-1"
-              title="Download 4x6 Dispatch Waybill"
+              title="Download 4x6 Dispatch Waybill (HTML/PDF)"
             >
               <Download className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">4x6</span>
@@ -637,7 +668,7 @@ export const ThermalWaybillModal: React.FC<ThermalWaybillModalProps> = ({
               onClick={() => handleDownloadWaybill('a4')}
               disabled={downloading}
               className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-app)] text-xs font-medium transition-colors flex items-center gap-1"
-              title="Download A4 Dispatch Waybill"
+              title="Download A4 Dispatch Waybill (HTML/PDF)"
             >
               <Download className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">A4 Waybill</span>
@@ -1183,12 +1214,20 @@ export const ThermalWaybillModal: React.FC<ThermalWaybillModalProps> = ({
             <span>Formatted for standard 100mm × 150mm direct thermal printers (Xprinter, Gprinter, Zebra).</span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <button
               onClick={onClose}
               className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-app)] text-xs font-medium transition-colors"
             >
               Close
+            </button>
+            <button
+              onClick={() => handleDownloadWaybillImage('4x6')}
+              disabled={downloading}
+              className="px-3.5 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-600 hover:text-white font-semibold text-xs transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <ImageDown className="w-4 h-4" />
+              <span>Download Image (PNG)</span>
             </button>
             <button
               onClick={handlePrint}

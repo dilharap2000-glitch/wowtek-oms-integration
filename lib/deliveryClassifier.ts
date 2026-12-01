@@ -318,6 +318,104 @@ export function classifyWooDeliveryMethod(
 }
 
 /**
+ * Normalizes a WooCommerce payment gateway ID / title across common Sri Lankan plugin variants:
+ * Payzy, Mintpay, Koko, OnePay, PayHere, CeyPay, COD, Bank Transfer, and Card/Online.
+ */
+export function normalizeWooPaymentGateway(
+  rawOrderObj: any,
+  isCodOverride?: boolean
+): {
+  paymentGateway: string;
+  paymentGatewayName: string;
+  gatewayFeePercent: number;
+  isKnownPrepaidGateway: boolean;
+} {
+  const methodId = normalizeIdToken(
+    rawOrderObj?.payment_method || rawOrderObj?.paymentGateway || ''
+  );
+  const methodTitle = String(
+    rawOrderObj?.payment_method_title || rawOrderObj?.paymentGatewayName || ''
+  ).trim();
+  const combined = `${methodId} ${methodTitle.toLowerCase()}`;
+
+  if (
+    isCodOverride === true ||
+    (isCodOverride === undefined && isCodPaymentMethod(rawOrderObj))
+  ) {
+    return {
+      paymentGateway: 'cash_cod',
+      paymentGatewayName: 'Cash on Delivery (COD)',
+      gatewayFeePercent: 0.0,
+      isKnownPrepaidGateway: false,
+    };
+  }
+
+  if (combined.includes('payzy')) {
+    return {
+      paymentGateway: 'payzy',
+      paymentGatewayName: 'Payzy BNPL',
+      gatewayFeePercent: 12.0,
+      isKnownPrepaidGateway: true,
+    };
+  }
+  if (combined.includes('mintpay')) {
+    return {
+      paymentGateway: 'mintpay',
+      paymentGatewayName: 'Mintpay (Pay in 3)',
+      gatewayFeePercent: 12.0,
+      isKnownPrepaidGateway: true,
+    };
+  }
+  if (combined.includes('koko')) {
+    return {
+      paymentGateway: 'koko',
+      paymentGatewayName: 'Koko Pay (3x Installments)',
+      gatewayFeePercent: 12.0,
+      isKnownPrepaidGateway: true,
+    };
+  }
+  if (combined.includes('onepay')) {
+    return {
+      paymentGateway: 'onepay',
+      paymentGatewayName: 'OnePay Sri Lanka',
+      gatewayFeePercent: 3.0,
+      isKnownPrepaidGateway: true,
+    };
+  }
+  if (combined.includes('payhere')) {
+    return {
+      paymentGateway: 'payhere',
+      paymentGatewayName: 'PayHere Online Gateway',
+      gatewayFeePercent: 3.0,
+      isKnownPrepaidGateway: true,
+    };
+  }
+  if (combined.includes('ceypay')) {
+    return {
+      paymentGateway: 'ceypay',
+      paymentGatewayName: 'CeyPay LankaQR / Online',
+      gatewayFeePercent: 3.0,
+      isKnownPrepaidGateway: true,
+    };
+  }
+  if (combined.includes('bacs') || combined.includes('bank_transfer') || combined.includes('bank transfer')) {
+    return {
+      paymentGateway: 'bank_transfer',
+      paymentGatewayName: methodTitle || 'Direct Bank Transfer',
+      gatewayFeePercent: 0.0,
+      isKnownPrepaidGateway: true,
+    };
+  }
+
+  return {
+    paymentGateway: 'card_online',
+    paymentGatewayName: methodTitle || 'Online Card Payment',
+    gatewayFeePercent: 3.0,
+    isKnownPrepaidGateway: Boolean(methodId),
+  };
+}
+
+/**
  * Determines whether the WooCommerce payment gateway is Cash on Delivery (COD) vs Prepaid.
  * Payment method NEVER decides courier eligibility; it only determines COD collection amount.
  */
@@ -326,22 +424,25 @@ export function isCodPaymentMethod(rawOrderObj: any): boolean {
   const methodTitle = normalizeIdToken(
     rawOrderObj?.payment_method_title || rawOrderObj?.paymentGatewayName || ''
   );
+  const combined = `${methodId} ${methodTitle}`;
 
-  // Known prepaid / online / BNPL gateways -> strictly NOT COD
-  if (
-    methodId === 'mintpay' ||
-    methodId === 'payzy' ||
-    methodId === 'onepay' ||
-    methodId === 'payhere' ||
-    methodId === 'koko' ||
-    methodId === 'card' ||
-    methodId === 'card_online' ||
-    methodId === 'stripe' ||
-    methodId === 'bacs' ||
-    methodId === 'webxpay' ||
-    methodId === 'genie' ||
-    methodId === 'frimi'
-  ) {
+  // Known prepaid / online / BNPL / QR gateways (including common plugin prefixes like wc_ceypay, koko_pay, etc.) -> strictly NOT COD
+  const prepaidTokens = [
+    'mintpay',
+    'payzy',
+    'onepay',
+    'payhere',
+    'koko',
+    'ceypay',
+    'card',
+    'stripe',
+    'bacs',
+    'bank_transfer',
+    'webxpay',
+    'genie',
+    'frimi',
+  ];
+  if (prepaidTokens.some((tok) => combined.includes(tok))) {
     return false;
   }
 

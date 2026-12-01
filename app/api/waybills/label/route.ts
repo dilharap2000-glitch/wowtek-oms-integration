@@ -16,6 +16,350 @@ function escapeHtml(val: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
+function wrapTextLines(text: string, maxChars: number, maxLines: number): string[] {
+  const words = String(text || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) return [];
+  const lines: string[] = [];
+  let current = '';
+  for (const w of words) {
+    if (!current) {
+      current = w;
+    } else if (current.length + 1 + w.length <= maxChars) {
+      current = `${current} ${w}`;
+    } else {
+      lines.push(current);
+      if (lines.length >= maxLines) break;
+      current = w;
+    }
+  }
+  if (current && lines.length < maxLines) {
+    lines.push(current);
+  }
+  if (lines.length === maxLines && words.join(' ').length > lines.join(' ').length) {
+    lines[maxLines - 1] = `${lines[maxLines - 1].slice(0, Math.max(4, maxChars - 3))}...`;
+  }
+  return lines;
+}
+
+function buildWaybillSvgDocument(params: {
+  format: '4x6' | 'a4';
+  trackingNumber: string;
+  recipientName: string;
+  deliveryAddress: string;
+  destinationDistrict: string;
+  recipientPhone: string;
+  orderInvoice: string;
+  bookingDateStr: string;
+  weightKg: number;
+  isCod: boolean;
+  codAmount: number;
+  parcelItems: Array<{ sku?: string; name: string; quantity: number; unitPrice: number }>;
+  omittedGiftCount: number;
+  barcode: { rects: Array<{ x: number; width: number }>; totalWidth: number };
+}): string {
+  const isA4 = params.format === 'a4';
+  const W = isA4 ? 794 : 600;
+  const H = isA4 ? 1123 : 900;
+  const pad = isA4 ? 32 : 20;
+  const innerW = W - pad * 2;
+  const fontFamily = 'Helvetica Neue, Helvetica, Arial, sans-serif';
+  const monoFamily = 'Courier New, Courier, monospace';
+
+  // Header
+  const headerY = pad;
+  const headerH = isA4 ? 86 : 74;
+
+  // Barcode box
+  const barcodeBoxY = headerY + headerH + 12;
+  const barcodeBoxH = isA4 ? 136 : 112;
+  const barcodeTargetW = innerW - (isA4 ? 140 : 72);
+  const barcodeX = pad + (innerW - barcodeTargetW) / 2;
+  const barcodeBarY = barcodeBoxY + (isA4 ? 32 : 26);
+  const barcodeBarH = isA4 ? 64 : 52;
+  const scaleX = barcodeTargetW / Math.max(1, params.barcode.totalWidth);
+  const barcodeRectsSvg = params.barcode.rects
+    .map(
+      (r) =>
+        `<rect x="${(barcodeX + r.x * scaleX).toFixed(2)}" y="${barcodeBarY}" width="${Math.max(
+          0.9,
+          r.width * scaleX
+        ).toFixed(2)}" height="${barcodeBarH}" fill="#000000" />`
+    )
+    .join('');
+
+  // Deliver To / Return To row
+  const cardsY = barcodeBoxY + barcodeBoxH + 12;
+  const gap = 10;
+  const cardW = (innerW - gap) / 2;
+  const addrLines = wrapTextLines(params.deliveryAddress, isA4 ? 34 : 26, 3);
+  const cardH = Math.max(isA4 ? 156 : 134, 72 + addrLines.length * 18 + (params.destinationDistrict ? 18 : 0) + 22);
+
+  // Items Manifest Table
+  const itemsY = cardsY + cardH + 12;
+  const visibleItems = params.parcelItems.slice(0, isA4 ? 10 : 6);
+  const extraItemsCount = Math.max(0, params.parcelItems.length - visibleItems.length);
+  const rowH = isA4 ? 34 : 30;
+  const omittedH = params.omittedGiftCount > 0 ? 30 : 0;
+  const extraH = extraItemsCount > 0 ? 22 : 0;
+  const itemsHeaderH = 48;
+  const itemsMinH = isA4 ? 260 : 185;
+  const computedItemsH = Math.max(
+    itemsMinH,
+    itemsHeaderH + visibleItems.length * rowH + omittedH + extraH + 12
+  );
+
+  // Metadata + COD footer pinned cleanly inside frame
+  const footerMetaH = isA4 ? 64 : 56;
+  const codBoxH = isA4 ? 118 : 96;
+  const disclaimerH = 26;
+  const bottomStartY = H - pad - disclaimerH - codBoxH - footerMetaH - 22;
+  const finalItemsH = Math.max(130, Math.min(computedItemsH, bottomStartY - itemsY - 12));
+
+  const metaY = itemsY + finalItemsH + 12;
+  const metaColW = innerW / 4;
+  const codY = metaY + footerMetaH + 12;
+  const disclaimerY = codY + codBoxH + 18;
+
+  const addrTextSvg = addrLines
+    .map(
+      (line, idx) =>
+        `<text x="${pad + 12}" y="${cardsY + 68 + idx * 18}" font-family="${fontFamily}" font-size="${
+          isA4 ? 13 : 11.5
+        }" fill="#111111">${escapeHtml(line)}</text>`
+    )
+    .join('');
+
+  const districtY = cardsY + 68 + addrLines.length * 18;
+  const telY = districtY + (params.destinationDistrict ? 19 : 4);
+
+  let currentRowY = itemsY + 52;
+  const itemRowsSvg = visibleItems
+    .map((it, idx) => {
+      const y = currentRowY;
+      currentRowY += rowH;
+      const truncatedName = wrapTextLines(it.name, isA4 ? 42 : 30, 1)[0] || it.name;
+      return `
+        <line x1="${pad + 10}" y1="${y + rowH - 6}" x2="${pad + innerW - 10}" y2="${
+        y + rowH - 6
+      }" stroke="#d4d4d8" stroke-dasharray="3,3" stroke-width="1" />
+        <text x="${pad + 18}" y="${y + 13}" text-anchor="middle" font-family="${monoFamily}" font-size="${
+        isA4 ? 12 : 11
+      }" fill="#111111">${idx + 1}</text>
+        <text x="${pad + 38}" y="${y + 12}" font-family="${fontFamily}" font-size="${
+        isA4 ? 12.5 : 11
+      }" font-weight="700" fill="#000000">${escapeHtml(truncatedName)}</text>
+        ${
+          it.sku
+            ? `<text x="${pad + 38}" y="${y + 23}" font-family="${monoFamily}" font-size="${
+                isA4 ? 10 : 9
+              }" fill="#52525b">SKU: ${escapeHtml(it.sku)}</text>`
+            : ''
+        }
+        <text x="${pad + innerW - 125}" y="${y + 14}" text-anchor="middle" font-family="${fontFamily}" font-size="${
+        isA4 ? 12.5 : 11
+      }" font-weight="700" fill="#000000">${Number(it.quantity || 1)}</text>
+        <text x="${pad + innerW - 14}" y="${y + 14}" text-anchor="end" font-family="${monoFamily}" font-size="${
+        isA4 ? 12 : 10.5
+      }" fill="#000000">Rs. ${Number(it.unitPrice || 0).toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })}</text>
+      `;
+    })
+    .join('');
+
+  const codTitle =
+    params.isCod && params.codAmount > 0
+      ? 'CASH ON DELIVERY (COD)'
+      : 'PREPAID SHIPMENT · DO NOT COLLECT CASH';
+  const codSubtitle =
+    params.isCod && params.codAmount > 0
+      ? 'COLLECT FULL CASH BEFORE HANDING OVER PARCEL'
+      : 'PAYMENT CONFIRMED · DIRECT HANDOVER';
+  const codAmtText = `Rs. ${Number(params.codAmount || 0).toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+  <rect x="0" y="0" width="${W}" height="${H}" fill="#ffffff" />
+  <rect x="${pad - 6}" y="${pad - 6}" width="${innerW + 12}" height="${
+    H - pad * 2 + 12
+  }" fill="#ffffff" stroke="#000000" stroke-width="2.5" />
+
+  <!-- Header -->
+  <text x="${pad}" y="${headerY + 26}" font-family="${fontFamily}" font-size="${
+    isA4 ? 28 : 22
+  }" font-weight="800" fill="#000000" letter-spacing="0.5">WOWTEK</text>
+  <text x="${pad}" y="${headerY + 46}" font-family="${fontFamily}" font-size="${
+    isA4 ? 12 : 10.5
+  }" fill="#18181b">T/9 Pubudugama, Udumulla, Mulleriyawa</text>
+  <text x="${pad}" y="${headerY + 62}" font-family="${fontFamily}" font-size="${
+    isA4 ? 11.5 : 10
+  }" font-weight="700" fill="#18181b">HOTLINE: 077 967 3004 · COURIER: TRANS EXPRESS SRI LANKA</text>
+  <rect x="${pad + innerW - (isA4 ? 182 : 156)}" y="${headerY + 4}" width="${
+    isA4 ? 182 : 156
+  }" height="${isA4 ? 30 : 26}" fill="#ffffff" stroke="#000000" stroke-width="2" />
+  <text x="${pad + innerW - (isA4 ? 91 : 78)}" y="${headerY + (isA4 ? 24 : 21)}" text-anchor="middle" font-family="${fontFamily}" font-size="${
+    isA4 ? 12 : 10.5
+  }" font-weight="700" fill="#000000">${isA4 ? 'A4 DISPATCH WAYBILL' : '4X6 DISPATCH LABEL'}</text>
+  <line x1="${pad}" y1="${headerY + headerH}" x2="${pad + innerW}" y2="${
+    headerY + headerH
+  }" stroke="#000000" stroke-width="2.5" />
+
+  <!-- Barcode -->
+  <rect x="${pad}" y="${barcodeBoxY}" width="${innerW}" height="${barcodeBoxH}" fill="#ffffff" stroke="#000000" stroke-width="1.5" />
+  <text x="${W / 2}" y="${barcodeBoxY + 18}" text-anchor="middle" font-family="${fontFamily}" font-size="${
+    isA4 ? 11 : 10
+  }" font-weight="700" fill="#000000">TRANS EXPRESS LIVE TRACKING BARCODE</text>
+  ${barcodeRectsSvg}
+  <text x="${W / 2}" y="${barcodeBoxY + barcodeBoxH - 10}" text-anchor="middle" font-family="${monoFamily}" font-size="${
+    isA4 ? 19 : 16
+  }" font-weight="800" fill="#000000">* ${escapeHtml(params.trackingNumber)} *</text>
+
+  <!-- Recipient & Sender Cards -->
+  <rect x="${pad}" y="${cardsY}" width="${cardW}" height="${cardH}" fill="#ffffff" stroke="#000000" stroke-width="1.5" />
+  <text x="${pad + 12}" y="${cardsY + 20}" font-family="${fontFamily}" font-size="${
+    isA4 ? 11 : 10
+  }" font-weight="700" fill="#000000">DELIVER TO (RECIPIENT)</text>
+  <line x1="${pad + 10}" y1="${cardsY + 26}" x2="${pad + cardW - 10}" y2="${
+    cardsY + 26
+  }" stroke="#000000" stroke-width="1" />
+  <text x="${pad + 12}" y="${cardsY + 46}" font-family="${fontFamily}" font-size="${
+    isA4 ? 15 : 13
+  }" font-weight="700" fill="#000000">${escapeHtml(params.recipientName)}</text>
+  ${addrTextSvg}
+  ${
+    params.destinationDistrict
+      ? `<text x="${pad + 12}" y="${districtY}" font-family="${fontFamily}" font-size="${
+          isA4 ? 12.5 : 11
+        }" font-weight="600" fill="#27272a">${escapeHtml(params.destinationDistrict)}</text>`
+      : ''
+  }
+  <text x="${pad + 12}" y="${telY}" font-family="${fontFamily}" font-size="${
+    isA4 ? 13 : 11.5
+  }" font-weight="700" fill="#000000">TEL: ${escapeHtml(params.recipientPhone)}</text>
+
+  <rect x="${pad + cardW + gap}" y="${cardsY}" width="${cardW}" height="${cardH}" fill="#ffffff" stroke="#000000" stroke-width="1.5" />
+  <text x="${pad + cardW + gap + 12}" y="${cardsY + 20}" font-family="${fontFamily}" font-size="${
+    isA4 ? 11 : 10
+  }" font-weight="700" fill="#000000">RETURN TO (SENDER)</text>
+  <line x1="${pad + cardW + gap + 10}" y1="${cardsY + 26}" x2="${pad + innerW - 10}" y2="${
+    cardsY + 26
+  }" stroke="#000000" stroke-width="1" />
+  <text x="${pad + cardW + gap + 12}" y="${cardsY + 46}" font-family="${fontFamily}" font-size="${
+    isA4 ? 15 : 13
+  }" font-weight="700" fill="#000000">WOWTEK</text>
+  <text x="${pad + cardW + gap + 12}" y="${cardsY + 68}" font-family="${fontFamily}" font-size="${
+    isA4 ? 13 : 11.5
+  }" fill="#111111">T/9 Pubudugama, Udumulla</text>
+  <text x="${pad + cardW + gap + 12}" y="${cardsY + 86}" font-family="${fontFamily}" font-size="${
+    isA4 ? 13 : 11.5
+  }" fill="#111111">Mulleriyawa, Sri Lanka</text>
+  <text x="${pad + cardW + gap + 12}" y="${cardsY + 110}" font-family="${fontFamily}" font-size="${
+    isA4 ? 13 : 11.5
+  }" font-weight="700" fill="#000000">TEL: 077 967 3004</text>
+
+  <!-- Parcel Manifest -->
+  <rect x="${pad}" y="${itemsY}" width="${innerW}" height="${finalItemsH}" fill="#ffffff" stroke="#000000" stroke-width="1.5" />
+  <text x="${pad + 12}" y="${itemsY + 20}" font-family="${fontFamily}" font-size="${
+    isA4 ? 11 : 10
+  }" font-weight="700" fill="#000000">PHYSICAL PARCEL MANIFEST</text>
+  <line x1="${pad + 10}" y1="${itemsY + 26}" x2="${pad + innerW - 10}" y2="${
+    itemsY + 26
+  }" stroke="#000000" stroke-width="1" />
+  <text x="${pad + 18}" y="${itemsY + 41}" text-anchor="middle" font-family="${fontFamily}" font-size="${
+    isA4 ? 11 : 9.5
+  }" font-weight="700" fill="#000000">#</text>
+  <text x="${pad + 38}" y="${itemsY + 41}" font-family="${fontFamily}" font-size="${
+    isA4 ? 11 : 9.5
+  }" font-weight="700" fill="#000000">PHYSICAL ITEM / SKU</text>
+  <text x="${pad + innerW - 125}" y="${itemsY + 41}" text-anchor="middle" font-family="${fontFamily}" font-size="${
+    isA4 ? 11 : 9.5
+  }" font-weight="700" fill="#000000">QTY</text>
+  <text x="${pad + innerW - 14}" y="${itemsY + 41}" text-anchor="end" font-family="${fontFamily}" font-size="${
+    isA4 ? 11 : 9.5
+  }" font-weight="700" fill="#000000">VALUE</text>
+  <line x1="${pad + 10}" y1="${itemsY + 47}" x2="${pad + innerW - 10}" y2="${
+    itemsY + 47
+  }" stroke="#000000" stroke-width="1" />
+  ${itemRowsSvg}
+  ${
+    extraItemsCount > 0
+      ? `<text x="${pad + 38}" y="${currentRowY + 12}" font-family="${fontFamily}" font-size="${
+          isA4 ? 11 : 9.5
+        }" font-style="italic" fill="#52525b">+ ${extraItemsCount} more item(s)</text>`
+      : ''
+  }
+  ${
+    params.omittedGiftCount > 0
+      ? `<text x="${pad + 12}" y="${itemsY + finalItemsH - 10}" font-family="${fontFamily}" font-size="${
+          isA4 ? 11 : 9.5
+        }" fill="#3f3f46">Note: ${params.omittedGiftCount} digital / eGift item(s) omitted from physical parcel manifest.</text>`
+      : ''
+  }
+
+  <!-- Metadata Strip -->
+  <rect x="${pad}" y="${metaY}" width="${innerW}" height="${footerMetaH}" fill="#ffffff" stroke="#000000" stroke-width="1.5" />
+  <line x1="${pad + metaColW}" y1="${metaY}" x2="${pad + metaColW}" y2="${
+    metaY + footerMetaH
+  }" stroke="#000000" stroke-width="1" />
+  <line x1="${pad + metaColW * 2}" y1="${metaY}" x2="${pad + metaColW * 2}" y2="${
+    metaY + footerMetaH
+  }" stroke="#000000" stroke-width="1" />
+  <line x1="${pad + metaColW * 3}" y1="${metaY}" x2="${pad + metaColW * 3}" y2="${
+    metaY + footerMetaH
+  }" stroke="#000000" stroke-width="1" />
+  <text x="${pad + metaColW * 0.5}" y="${metaY + 19}" text-anchor="middle" font-family="${fontFamily}" font-size="${
+    isA4 ? 11 : 9.5
+  }" fill="#3f3f46">ORDER ID</text>
+  <text x="${pad + metaColW * 0.5}" y="${metaY + 41}" text-anchor="middle" font-family="${monoFamily}" font-size="${
+    isA4 ? 13 : 11
+  }" font-weight="700" fill="#000000">${escapeHtml(params.orderInvoice)}</text>
+  <text x="${pad + metaColW * 1.5}" y="${metaY + 19}" text-anchor="middle" font-family="${fontFamily}" font-size="${
+    isA4 ? 11 : 9.5
+  }" fill="#3f3f46">BOOKING DATE</text>
+  <text x="${pad + metaColW * 1.5}" y="${metaY + 41}" text-anchor="middle" font-family="${monoFamily}" font-size="${
+    isA4 ? 12 : 10
+  }" font-weight="700" fill="#000000">${escapeHtml(params.bookingDateStr)}</text>
+  <text x="${pad + metaColW * 2.5}" y="${metaY + 19}" text-anchor="middle" font-family="${fontFamily}" font-size="${
+    isA4 ? 11 : 9.5
+  }" fill="#3f3f46">COURIER</text>
+  <text x="${pad + metaColW * 2.5}" y="${metaY + 41}" text-anchor="middle" font-family="${monoFamily}" font-size="${
+    isA4 ? 12.5 : 10.5
+  }" font-weight="700" fill="#000000">TRANS EXPRESS</text>
+  <text x="${pad + metaColW * 3.5}" y="${metaY + 19}" text-anchor="middle" font-family="${fontFamily}" font-size="${
+    isA4 ? 11 : 9.5
+  }" fill="#3f3f46">WEIGHT</text>
+  <text x="${pad + metaColW * 3.5}" y="${metaY + 41}" text-anchor="middle" font-family="${monoFamily}" font-size="${
+    isA4 ? 13 : 11
+  }" font-weight="700" fill="#000000">${escapeHtml(params.weightKg)} KG</text>
+
+  <!-- COD / Prepaid Banner -->
+  <rect x="${pad}" y="${codY}" width="${innerW}" height="${codBoxH}" fill="#000000" stroke="#000000" stroke-width="2" />
+  <text x="${W / 2}" y="${codY + (isA4 ? 26 : 22)}" text-anchor="middle" font-family="${fontFamily}" font-size="${
+    isA4 ? 13 : 11
+  }" font-weight="700" fill="#ffffff">${escapeHtml(codTitle)}</text>
+  <text x="${W / 2}" y="${codY + (isA4 ? 68 : 56)}" text-anchor="middle" font-family="${monoFamily}" font-size="${
+    isA4 ? 28 : 23
+  }" font-weight="800" fill="#ffffff">${escapeHtml(codAmtText)}</text>
+  <text x="${W / 2}" y="${codY + (isA4 ? 98 : 80)}" text-anchor="middle" font-family="${fontFamily}" font-size="${
+    isA4 ? 11.5 : 9.5
+  }" fill="#e4e4e7">${escapeHtml(codSubtitle)}</text>
+
+  <!-- Footer -->
+  <text x="${W / 2}" y="${disclaimerY}" text-anchor="middle" font-family="${fontFamily}" font-size="${
+    isA4 ? 10 : 8.5
+  }" fill="#52525b">WOWTEK Dispatch Waybill · Live Trans Express Tracking No: ${escapeHtml(
+    params.trackingNumber
+  )}</text>
+</svg>`;
+}
+
 function validateSafeTransExpressLabelUrl(rawUrl: string): URL | null {
   try {
     const parsed = new URL(rawUrl.trim());
@@ -121,6 +465,8 @@ export async function GET(req: NextRequest) {
     searchParams.get('orderId') ||
     '';
   const format = searchParams.get('format') === 'a4' ? 'a4' : '4x6';
+  const outputParam = (searchParams.get('output') || searchParams.get('type') || '').toLowerCase();
+  const wantsSvgImage = outputParam === 'svg' || outputParam === 'image' || outputParam === 'png';
   const isDownload = searchParams.get('download') === '1' || searchParams.get('download') === 'true';
   const isMetaOnly = searchParams.get('meta') === '1' || searchParams.get('meta') === 'true';
 
@@ -183,11 +529,11 @@ export async function GET(req: NextRequest) {
           },
         ];
 
-  // Try fetching an official carrier PDF if configured
+  // Try fetching an official carrier PDF/Image if configured
   if (providerUrl && !isMetaOnly) {
     try {
       const creds = await resolveTransExpressCredentials();
-      const headers: Record<string, string> = { Accept: 'application/pdf, */*' };
+      const headers: Record<string, string> = { Accept: 'application/pdf, image/*, */*' };
       if (creds.apiToken) {
         headers.Authorization = `Bearer ${creds.apiToken}`;
       }
@@ -200,14 +546,27 @@ export async function GET(req: NextRequest) {
       clearTimeout(timer);
 
       const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
-      if (upstream.ok && contentType.includes('application/pdf')) {
-        const pdfBytes = await upstream.arrayBuffer();
-        return new NextResponse(pdfBytes, {
+      if (
+        upstream.ok &&
+        (contentType.includes('application/pdf') ||
+          contentType.startsWith('image/png') ||
+          contentType.startsWith('image/jpeg') ||
+          contentType.startsWith('image/webp'))
+      ) {
+        const fileBytes = await upstream.arrayBuffer();
+        const ext = contentType.includes('pdf')
+          ? 'pdf'
+          : contentType.includes('png')
+          ? 'png'
+          : contentType.includes('webp')
+          ? 'webp'
+          : 'jpg';
+        return new NextResponse(fileBytes, {
           status: 200,
           headers: {
-            'Content-Type': 'application/pdf',
+            'Content-Type': contentType.split(';')[0].trim(),
             'X-Waybill-Label-Source': 'provider_api',
-            'Content-Disposition': `${isDownload ? 'attachment' : 'inline'}; filename="TransExpress-Waybill-${trackingNumber}.pdf"`,
+            'Content-Disposition': `${isDownload ? 'attachment' : 'inline'}; filename="TransExpress-Waybill-${trackingNumber.replace(/[^A-Za-z0-9_-]/g, '')}.${ext}"`,
           },
         });
       }
@@ -263,6 +622,35 @@ export async function GET(req: NextRequest) {
       : 0;
 
   const barcode = generateCode128Bars(trackingNumber, format === 'a4' ? 2.2 : 1.8);
+
+  if (wantsSvgImage) {
+    const svgDoc = buildWaybillSvgDocument({
+      format,
+      trackingNumber,
+      recipientName,
+      deliveryAddress,
+      destinationDistrict,
+      recipientPhone,
+      orderInvoice,
+      bookingDateStr,
+      weightKg,
+      isCod,
+      codAmount,
+      parcelItems,
+      omittedGiftCount,
+      barcode,
+    });
+    return new NextResponse(svgDoc, {
+      status: 200,
+      headers: {
+        'Content-Type': 'image/svg+xml; charset=utf-8',
+        'X-Waybill-Label-Source': 'internal_dispatch_document',
+        'Cache-Control': 'no-store',
+        'Content-Disposition': `${isDownload ? 'attachment' : 'inline'}; filename="WOWTEK-Waybill-${trackingNumber.replace(/[^A-Za-z0-9_-]/g, '')}-${format}.svg"`,
+      },
+    });
+  }
+
   const barcodeSvg = `<svg viewBox="0 0 ${barcode.totalWidth} 44" style="width: ${
     format === 'a4' ? '340px' : '92%'
   }; height: ${format === 'a4' ? '52px' : '38px'}; display: inline-block;" preserveAspectRatio="none">${barcode.rects

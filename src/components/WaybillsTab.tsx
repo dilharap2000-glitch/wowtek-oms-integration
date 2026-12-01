@@ -22,6 +22,7 @@ import {
   X,
   Download,
   History,
+  ImageDown,
 } from 'lucide-react';
 import {
   Order,
@@ -31,6 +32,7 @@ import {
   WebhookEvent,
   WooReconcilePreviewItem,
 } from '@/types';
+import { downloadWaybillAsImage } from '@/lib/waybillImageDownload';
 import { WebhookAuditLogSection } from './WebhookAuditLogSection';
 import { A4WarrantyInvoiceModal } from './A4WarrantyInvoiceModal';
 import { ThermalWaybillModal } from './ThermalWaybillModal';
@@ -367,6 +369,39 @@ export const WaybillsTab: React.FC<WaybillsTabProps> = ({
       setAdminAuthError(err?.message || 'Failed to verify administrator passcode.');
     } finally {
       setAdminAuthLoading(false);
+    }
+  };
+
+  const handleDownloadWaybillImage = async (
+    wb: TransExpressWaybill,
+    format: '4x6' | 'a4'
+  ) => {
+    const key = `${wb.id}-img-${format}`;
+    setDownloadingWaybillKey(key);
+    try {
+      const lookupId = wb.trackingNumber || wb.id || wb.orderId;
+      const result = await downloadWaybillAsImage({
+        lookupId,
+        trackingNumber: wb.trackingNumber || wb.id,
+        format,
+      });
+      if (!result.ok) {
+        setRetryFeedback({
+          orderId: wb.id,
+          ok: false,
+          message: result.error || `Failed to generate ${format.toUpperCase()} waybill image.`,
+        });
+        return;
+      }
+      onMarkLabelPrinted(wb.id);
+    } catch (err: any) {
+      setRetryFeedback({
+        orderId: wb.id,
+        ok: false,
+        message: err?.message || 'Waybill image download failed.',
+      });
+    } finally {
+      setDownloadingWaybillKey(null);
     }
   };
 
@@ -1340,18 +1375,32 @@ export const WaybillsTab: React.FC<WaybillsTabProps> = ({
                       <td className="py-3 px-4 text-center">
                         <div className="flex items-center justify-center gap-1.5 flex-wrap">
                           <button
+                            onClick={() => handleDownloadWaybillImage(wb, '4x6')}
+                            disabled={downloadingWaybillKey === `${wb.id}-img-4x6`}
+                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-600 hover:text-white border border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 disabled:opacity-50 transition-colors cursor-pointer"
+                            title="Download 4x6 Trans Express Dispatch Waybill as high-resolution PNG image"
+                          >
+                            <ImageDown className="w-3.5 h-3.5" />
+                            <span>
+                              {downloadingWaybillKey === `${wb.id}-img-4x6`
+                                ? 'Saving PNG...'
+                                : 'Waybill Image'}
+                            </span>
+                          </button>
+
+                          <button
                             onClick={() => handleDownloadWaybillDocument(wb, '4x6')}
                             disabled={downloadingWaybillKey === `${wb.id}-4x6`}
-                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-subtle)] hover:bg-[var(--border-subtle)] border border-[var(--border-subtle)] text-[var(--text-primary)] disabled:opacity-50 transition-colors"
-                            title="Download 4x6 WOWTEK Dispatch Waybill (with live Trans Express tracking barcode)"
+                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-subtle)] hover:bg-[var(--border-subtle)] border border-[var(--border-subtle)] text-[var(--text-primary)] disabled:opacity-50 transition-colors cursor-pointer"
+                            title="Download 4x6 WOWTEK Dispatch Waybill (HTML/PDF)"
                           >
                             <Download className="w-3.5 h-3.5" />
-                            <span>Download Waybill</span>
+                            <span>4x6 File</span>
                           </button>
 
                           <button
                             onClick={() => handlePrintLabel(wb)}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                               wb.labelPrinted
                                 ? 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--border-subtle)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)]'
                                 : 'bg-purple-600 text-white hover:bg-purple-500 shadow-sm'
@@ -1363,14 +1412,14 @@ export const WaybillsTab: React.FC<WaybillsTabProps> = ({
                           </button>
 
                           <button
-                            onClick={() => handleDownloadWaybillDocument(wb, 'a4')}
-                            disabled={downloadingWaybillKey === `${wb.id}-a4`}
-                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-subtle)] hover:bg-[var(--border-subtle)] border border-[var(--border-subtle)] text-[var(--text-primary)] disabled:opacity-50 transition-colors"
-                            title="Download A4 Dispatch Waybill (separate from A4 Warranty Invoice)"
+                            onClick={() => handleDownloadWaybillImage(wb, 'a4')}
+                            disabled={downloadingWaybillKey === `${wb.id}-img-a4`}
+                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-subtle)] hover:bg-[var(--border-subtle)] border border-[var(--border-subtle)] text-[var(--text-primary)] disabled:opacity-50 transition-colors cursor-pointer"
+                            title="Download A4 Dispatch Waybill PNG Image (separate from A4 Warranty Invoice)"
                           >
-                            <Download className="w-3.5 h-3.5" />
-                            <span className="hidden xl:inline">Download A4 Waybill</span>
-                            <span className="xl:hidden">A4 Waybill</span>
+                            <ImageDown className="w-3.5 h-3.5" />
+                            <span className="hidden xl:inline">A4 Image</span>
+                            <span className="xl:hidden">A4 PNG</span>
                           </button>
 
                           <button

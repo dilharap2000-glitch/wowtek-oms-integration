@@ -25,6 +25,7 @@ import {
   evaluateWooOrderCourierEligibility,
   isGiftOrNonPhysicalItem,
 } from '@/lib/wooEligibility';
+import { normalizeWooPaymentGateway } from '@/lib/deliveryClassifier';
 import {
   extractUnparsedTransExpressTracking,
   findExistingWooOrderDoc,
@@ -47,6 +48,7 @@ import {
 } from '@/types';
 
 const inFlightBookingLocks = new Set<string>();
+const perOrderExecutionQueue = new Map<string, Promise<unknown>>();
 
 export interface ProcessWooOrderOptions {
   rawOrderObj: any;
@@ -60,6 +62,8 @@ export interface ProcessWooOrderOptions {
   smsEndpointOverrideUrl?: string;
   wooRestBaseOverride?: string;
   skipWooRestCheck?: boolean;
+  forceWooRestCheck?: boolean;
+  webhookSignatureVerified?: boolean;
 }
 
 export interface ProcessWooOrderResult {
@@ -208,15 +212,50 @@ async function resolveHistoricalSkippedWebhookEvents(params: {
 export async function processWooOrderWithCourier(
   opts: ProcessWooOrderOptions
 ): Promise<ProcessWooOrderResult> {
+  const rawId =
+    opts.rawOrderObj?.id ??
+    opts.rawOrderObj?.order_id ??
+    opts.rawOrderObj?.number ??
+    opts.existingOrderDoc?.wcOrderId;
+
+  const normalizedId = rawId !== undefined && rawId !== null
+    ? String(rawId).trim().replace(/^#/, '')
+    : '';
+
+  if (!normalizedId || normalizedId === 'undefined' || normalizedId === 'null') {
+    if (opts.source === 'woocommerce') {
+      throw new Error('Missing WooCommerce order ID in webhook payload.');
+    }
+  }
+
+  const queueKey = normalizedId || `manual-${Date.now()}`;
+  const previousRun = perOrderExecutionQueue.get(queueKey) || Promise.resolve();
+
+  const currentRun = previousRun
+    .catch(() => undefined)
+    .then(() => processWooOrderWithCourierImpl(opts, normalizedId));
+
+  perOrderExecutionQueue.set(queueKey, currentRun);
+
+  try {
+    return await currentRun;
+  } finally {
+    if (perOrderExecutionQueue.get(queueKey) === currentRun) {
+      perOrderExecutionQueue.delete(queueKey);
+    }
+  }
+}
+
+async function processWooOrderWithCourierImpl(
+  opts: ProcessWooOrderOptions,
+  resolvedWcOrderId: string
+): Promise<ProcessWooOrderResult> {
   const receivedAt = new Date().toISOString();
   const { rawOrderObj, source, eventTopic, signatureReason, isManualRetry } = opts;
 
-  const wcOrderId = String(
-    rawOrderObj?.id ||
-      rawOrderObj?.order_id ||
-      rawOrderObj?.number ||
-      Math.floor(10000 + Math.random() * 90000)
-  ).trim();
+  const wcOrderId =
+    resolvedWcOrderId ||
+    String(Math.floor(10000 + Math.random() * 90000)).trim();
   const invoiceNumber = `WT-WC-${wcOrderId}`;
   const bookingRef = `WT-TE-WC-${wcOrderId}`;
 
@@ -306,6 +345,8 @@ export async function processWooOrderWithCourier(
     wooRestBaseOverride:
       process.env.NODE_ENV !== 'production' ? opts.wooRestBaseOverride : undefined,
     skipWooRestCheck: opts.skipWooRestCheck,
+    forceWooRestCheck: opts.forceWooRestCheck,
+    webhookSignatureVerified: opts.webhookSignatureVerified,
   });
 
   const effectiveRaw = eligibility.effectiveRawOrderObj || rawOrderObj;
@@ -402,42 +443,10 @@ export async function processWooOrderWithCourier(
   const computedTotal = grossTotal || items.reduce((s, i) => s + i.unitPrice * i.quantity, 0);
   const costOfGoods = items.reduce((s, i) => s + (i.costPrice || 0) * i.quantity, 0);
 
-  const rawPayment = String(
-    effectiveRaw?.payment_method || effectiveRaw?.payment_method_title || 'card'
-  ).toLowerCase();
-  let paymentGateway = 'card_online';
-  let paymentGatewayName = effectiveRaw?.payment_method_title || 'Online Card Payment';
-  let gatewayFeePercent = 3.0;
-
-  if (eligibility.isCod) {
-    paymentGateway = 'cash_cod';
-    paymentGatewayName = 'Cash on Delivery (COD)';
-    gatewayFeePercent = 0.0;
-  } else if (rawPayment.includes('payzy')) {
-    paymentGateway = 'payzy';
-    paymentGatewayName = 'Payzy BNPL';
-    gatewayFeePercent = 12.0;
-  } else if (rawPayment.includes('koko')) {
-    paymentGateway = 'koko';
-    paymentGatewayName = 'Koko Pay (3x Installments)';
-    gatewayFeePercent = 12.0;
-  } else if (rawPayment.includes('mintpay')) {
-    paymentGateway = 'mintpay';
-    paymentGatewayName = 'Mintpay (Pay in 3)';
-    gatewayFeePercent = 12.0;
-  } else if (rawPayment.includes('onepay')) {
-    paymentGateway = 'onepay';
-    paymentGatewayName = 'OnePay Sri Lanka';
-    gatewayFeePercent = 3.0;
-  } else if (rawPayment.includes('payhere')) {
-    paymentGateway = 'payhere';
-    paymentGatewayName = 'PayHere Online Gateway';
-    gatewayFeePercent = 3.0;
-  } else if (rawPayment.includes('bacs')) {
-    paymentGateway = 'bank_transfer';
-    paymentGatewayName = effectiveRaw?.payment_method_title || 'Direct Bank Transfer';
-    gatewayFeePercent = 0.0;
-  }
+  const normalizedGw = normalizeWooPaymentGateway(effectiveRaw, eligibility.isCod);
+  const paymentGateway = normalizedGw.paymentGateway;
+  const paymentGatewayName = normalizedGw.paymentGatewayName;
+  const gatewayFeePercent = normalizedGw.gatewayFeePercent;
 
   const gatewayFeeAmount = Math.round((computedTotal * gatewayFeePercent) / 100);
   const rawShippingTotal = Number(effectiveRaw?.shipping_total);

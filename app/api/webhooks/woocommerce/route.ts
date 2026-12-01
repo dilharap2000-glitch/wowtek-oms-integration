@@ -12,103 +12,161 @@ import { resolveWooRestCredentials } from '@/lib/wooPaymentSync';
 
 export const dynamic = 'force-dynamic';
 
-const KNOWN_WEBHOOK_SECRET = 'WOWTEK-WC-Webhook-2026-9X7Kl42';
-
 /**
- * Normalizes Sri Lankan phone numbers for SMSlenz dispatch:
- * Converts "+94 77 123 4567", "+94771234567", "077-1234567" -> "0771234567"
- */
-function normalizeContact(phone: string): string {
-  if (!phone) return '0771234567';
-  const cleaned = phone.replace(/[^0-9]/g, '');
-  if (cleaned.startsWith('94') && cleaned.length === 11) {
-    return '0' + cleaned.substring(2);
-  }
-  if (cleaned.startsWith('0') && cleaned.length === 10) {
-    return cleaned;
-  }
-  if (cleaned.length === 9) {
-    return '0' + cleaned;
-  }
-  return cleaned;
-}
-
-/**
- * Validates WooCommerce HMAC-SHA256 signature leniently.
- * Match exact secret key 'WOWTEK-WC-Webhook-2026-9X7Kl42'.
- * If signature header is present, parse it correctly.
- * Fallback smoothly so incoming orders are NEVER dropped.
+ * Validates WooCommerce HMAC-SHA256 webhook signature using the configured secret
+ * (`WC_WEBHOOK_SECRET` env var or Integrations Hub `woocommerceWebhookSecret`).
+ * Rejects tampered/unsigned requests when a secret is configured; when no secret is
+ * configured yet, allows ingestion ONLY with `signatureVerified: false` so the
+ * pipeline enforces authoritative WooCommerce REST verification before booking.
  */
 function verifyWebhookSignature(
   rawBody: string,
   signatureHeader: string | null,
   secret: string
-): { valid: boolean; reason: string; algorithm: string } {
-  if (!signatureHeader) {
+): { valid: boolean; signatureVerified: boolean; reason: string; algorithm: string } {
+  const cleanSecret = String(secret || '').trim();
+  const cleanSig = String(signatureHeader || '').trim();
+
+  if (!cleanSecret) {
     return {
       valid: true,
-      reason: 'No signature header present (Lenient test mode accepted - order processed)',
-      algorithm: 'none',
+      signatureVerified: false,
+      reason: 'No webhook secret configured on server; WooCommerce REST check enforced when configured.',
+      algorithm: 'unconfigured',
     };
   }
 
-  const cleanSig = signatureHeader.trim();
+  if (!cleanSig) {
+    return {
+      valid: false,
+      signatureVerified: false,
+      reason: 'Missing x-wc-webhook-signature header for configured webhook secret.',
+      algorithm: 'missing',
+    };
+  }
 
-  // 1. Check exact base64 HMAC-SHA256
   try {
-    const expectedBase64 = crypto.createHmac('sha256', secret).update(rawBody).digest('base64');
-    if (cleanSig === expectedBase64) {
+    const expectedBase64 = crypto.createHmac('sha256', cleanSecret).update(rawBody).digest('base64');
+    const trimmedBase64 = crypto
+      .createHmac('sha256', cleanSecret)
+      .update(rawBody.trim())
+      .digest('base64');
+    const hexDigest = crypto.createHmac('sha256', cleanSecret).update(rawBody).digest('hex');
+
+    // Constant-time checks across UTF-8 & base64 representations
+    const safeEqualStrings = (a: string, b: string) => {
+      const aBuf = Buffer.from(a, 'utf8');
+      const bBuf = Buffer.from(b, 'utf8');
+      return aBuf.length === bBuf.length && crypto.timingSafeEqual(aBuf, bBuf);
+    };
+
+    if (safeEqualStrings(cleanSig, expectedBase64)) {
       return {
         valid: true,
-        reason: 'HMAC-SHA256 signature verified perfectly with secret key (WOWTEK-WC-Webhook-2026-9X7Kl42)',
+        signatureVerified: true,
+        reason: 'HMAC-SHA256 signature verified.',
         algorithm: 'sha256/base64',
       };
     }
 
-    // 2. Check with trimmed payload
-    const trimmedBase64 = crypto.createHmac('sha256', secret).update(rawBody.trim()).digest('base64');
-    if (cleanSig === trimmedBase64) {
+    if (safeEqualStrings(cleanSig, trimmedBase64)) {
       return {
         valid: true,
-        reason: 'HMAC-SHA256 signature verified with trimmed payload body',
+        signatureVerified: true,
+        reason: 'HMAC-SHA256 signature verified (trimmed payload).',
         algorithm: 'sha256/base64-trimmed',
       };
     }
 
-    // 3. Check hex digest
-    const hexDigest = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
-    if (cleanSig.toLowerCase() === hexDigest.toLowerCase()) {
+    if (safeEqualStrings(cleanSig.toLowerCase(), hexDigest.toLowerCase())) {
       return {
         valid: true,
-        reason: 'HMAC-SHA256 hex signature verified',
+        signatureVerified: true,
+        reason: 'HMAC-SHA256 hex signature verified.',
         algorithm: 'sha256/hex',
       };
     }
 
-    // 4. Timing safe buffer compare if matching lengths
-    try {
-      const sigBuf = Buffer.from(cleanSig, 'base64');
-      const expBuf = Buffer.from(expectedBase64, 'base64');
-      if (sigBuf.length === expBuf.length && crypto.timingSafeEqual(sigBuf, expBuf)) {
-        return {
-          valid: true,
-          reason: 'HMAC-SHA256 timing-safe buffer match verified',
-          algorithm: 'sha256/buffer',
-        };
-      }
-    } catch {
-      // Ignore buffer compare errors
+    const sigBuf = Buffer.from(cleanSig, 'base64');
+    const expBuf = Buffer.from(expectedBase64, 'base64');
+    if (sigBuf.length > 0 && sigBuf.length === expBuf.length && crypto.timingSafeEqual(sigBuf, expBuf)) {
+      return {
+        valid: true,
+        signatureVerified: true,
+        reason: 'HMAC-SHA256 timing-safe buffer match verified.',
+        algorithm: 'sha256/buffer',
+      };
     }
-  } catch (err: any) {
-    // Continue to lenient fallback
+  } catch {
+    // Fall through to signature mismatch rejection
   }
 
-  // Graceful fallback for test orders: NEVER drop real orders!
   return {
-    valid: true,
-    reason: `Signature received (${cleanSig.slice(0, 12)}...) - processed in lenient mode so order is never dropped`,
-    algorithm: 'lenient_fallback',
+    valid: false,
+    signatureVerified: false,
+    reason: 'Invalid x-wc-webhook-signature HMAC-SHA256 digest.',
+    algorithm: 'mismatch',
   };
+}
+
+/**
+ * Extracts and normalizes WooCommerce order payloads across standard REST webhooks
+ * (`order.created`, `order.updated`) and WooCommerce action hooks (`{ arg: 11754 }`).
+ */
+function normalizeIncomingWebhookOrder(parsedData: any, topicHeader: string): {
+  rawOrderObj: any;
+  isMinimalPayload: boolean;
+} {
+  let candidate: any = Array.isArray(parsedData)
+    ? typeof parsedData[0] === 'object' && parsedData[0] !== null
+      ? { ...parsedData[0] }
+      : { id: parsedData[0] }
+    : parsedData?.order && typeof parsedData.order === 'object'
+    ? { ...parsedData.order }
+    : parsedData?.data && typeof parsedData.data === 'object'
+    ? { ...parsedData.data }
+    : typeof parsedData === 'object' && parsedData !== null
+    ? { ...parsedData }
+    : {};
+
+  // WooCommerce `action.woocommerce_*` hooks frequently deliver `{ "arg": 11754 }`
+  if (candidate.id === undefined && candidate.order_id === undefined && candidate.arg !== undefined) {
+    if (typeof candidate.arg === 'object' && candidate.arg !== null) {
+      candidate = { ...candidate.arg, ...candidate };
+      if (candidate.id === undefined && candidate.arg.id !== undefined) {
+        candidate.id = candidate.arg.id;
+      }
+    } else if (
+      (typeof candidate.arg === 'number' && Number.isFinite(candidate.arg)) ||
+      (typeof candidate.arg === 'string' && candidate.arg.trim().length > 0)
+    ) {
+      candidate.id = String(candidate.arg).trim().replace(/^#/, '');
+    }
+  } else if (candidate.id === undefined && candidate.order_id !== undefined) {
+    candidate.id = String(candidate.order_id).trim().replace(/^#/, '');
+  }
+
+  const hasStatus = Boolean(String(candidate.status || '').trim());
+  const hasShippingLines = Array.isArray(candidate.shipping_lines) && candidate.shipping_lines.length > 0;
+  const isMinimalPayload = !hasStatus || !hasShippingLines;
+
+  // Provide conservative topic fallback ONLY when the webhook payload carries no status field
+  // (WooCommerce REST check will still override this with the live store status when configured)
+  if (!hasStatus) {
+    if (topicHeader.includes('failed')) {
+      candidate.status = 'failed';
+    } else if (topicHeader.includes('cancelled') || topicHeader.includes('canceled')) {
+      candidate.status = 'cancelled';
+    } else if (topicHeader.includes('refunded')) {
+      candidate.status = 'refunded';
+    } else if (topicHeader.includes('order_status_completed')) {
+      candidate.status = 'completed';
+    } else if (topicHeader.includes('payment_complete') || topicHeader.includes('payment.completed')) {
+      candidate.status = 'processing';
+    }
+  }
+
+  return { rawOrderObj: candidate, isMinimalPayload };
 }
 
 /**
@@ -130,8 +188,8 @@ export async function OPTIONS() {
 /**
  * POST /api/webhooks/woocommerce
  * Primary live endpoint for WooCommerce webhook deliveries.
- * Automatically ingests order, manifests Trans Express TE-XXXX waybill,
- * and sends SMSlenz customer confirmation SMS.
+ * Validates signatures cleanly, verifies payment state via WooCommerce REST when needed,
+ * books Trans Express on eligible Courier Delivery orders, and sends SMSlenz tracking SMS.
  */
 export async function POST(req: NextRequest) {
   const receivedAt = new Date().toISOString();
@@ -152,21 +210,17 @@ export async function POST(req: NextRequest) {
       'order.created'
     ).toLowerCase();
 
-    const sourceHeader = req.headers.get('x-wc-webhook-source') || 'woocommerce';
     const signatureHeader = req.headers.get('x-wc-webhook-signature');
-    const deliveryIdHeader = req.headers.get('x-wc-webhook-id') || `dlv-${Date.now()}`;
 
-    // Get configured secret from MongoDB / Env if overridden, otherwise use exact requested secret
     const mongoConfig = await readServerApiConfigFromMongo();
     const apiConfig = { ...(await getApiConfig()), ...(mongoConfig || {}) };
-    const effectiveSecret =
-      (process.env.WC_WEBHOOK_SECRET || apiConfig.woocommerceWebhookSecret || '').trim() ||
-      KNOWN_WEBHOOK_SECRET;
+    const effectiveSecret = (
+      process.env.WC_WEBHOOK_SECRET ||
+      apiConfig.woocommerceWebhookSecret ||
+      ''
+    ).trim();
 
-    // Validate signature leniently
-    const sigCheck = verifyWebhookSignature(rawText, signatureHeader, effectiveSecret);
-
-    // Parse incoming payload safely
+    // Parse incoming payload safely (JSON or WooCommerce form-urlencoded ping)
     let parsedData: any = {};
     try {
       parsedData = JSON.parse(rawText);
@@ -183,15 +237,40 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // -------------------------------------------------------------------------
-    // Handle WooCommerce Webhook Ping / Handshake verification test
-    // -------------------------------------------------------------------------
     const isPing =
       topicHeader.includes('ping') ||
       parsedData.webhook_id !== undefined ||
       parsedData.ping !== undefined ||
       (parsedData.status === 'active' && !parsedData.id && !parsedData.billing);
 
+    const sigCheck = verifyWebhookSignature(rawText, signatureHeader, effectiveSecret);
+    if (!sigCheck.valid) {
+      const rejectedEvent: WebhookEvent = {
+        id: `evt-sig-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+        source: 'woocommerce',
+        event: `${topicHeader} (signature_rejected)`,
+        status: 'failed',
+        rawPayload: { topic: topicHeader, algorithm: sigCheck.algorithm },
+        receivedAt,
+        errorMessage: sigCheck.reason,
+      };
+      saveServerWebhookEvent(rejectedEvent);
+      await saveWebhookEvent(rejectedEvent);
+
+      return NextResponse.json(
+        {
+          success: false,
+          error: sigCheck.reason,
+          signatureVerification: sigCheck,
+          receivedAt,
+        },
+        { status: 401, headers: corsHeaders }
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Handle WooCommerce Webhook Ping / Handshake verification test
+    // -------------------------------------------------------------------------
     if (isPing) {
       const pingEvent: WebhookEvent = {
         id: `evt-ping-${Date.now()}`,
@@ -215,7 +294,7 @@ export async function POST(req: NextRequest) {
           success: true,
           message:
             'WooCommerce Webhook Ping verified. WOWTEK Pro listener is active and ready for live orders.',
-          secretVerified: true,
+          secretVerified: sigCheck.signatureVerified,
           signatureStatus: sigCheck.reason,
           timestamp: receivedAt,
         },
@@ -223,11 +302,22 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const rawOrderObj = Array.isArray(parsedData)
-      ? typeof parsedData[0] === 'object'
-        ? parsedData[0]
-        : { id: parsedData[0] }
-      : parsedData.order || parsedData.data || parsedData;
+    const { rawOrderObj, isMinimalPayload } = normalizeIncomingWebhookOrder(parsedData, topicHeader);
+
+    if (
+      rawOrderObj?.id === undefined &&
+      rawOrderObj?.order_id === undefined &&
+      rawOrderObj?.number === undefined
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Invalid WooCommerce webhook payload: missing order ID.',
+          receivedAt,
+        },
+        { status: 400, headers: corsHeaders }
+      );
+    }
 
     const devCourierOverride =
       process.env.NODE_ENV !== 'production'
@@ -242,22 +332,31 @@ export async function POST(req: NextRequest) {
         ? req.headers.get('x-wowtek-test-woo-url') || undefined
         : undefined;
 
+    const shouldForceRest =
+      isMinimalPayload ||
+      !sigCheck.signatureVerified ||
+      topicHeader.includes('payment') ||
+      topicHeader.includes('action.') ||
+      topicHeader.includes('order.updated');
+
     const result = await processWooOrderWithCourier({
       rawOrderObj,
       source: 'woocommerce',
       eventTopic: topicHeader,
       signatureReason: sigCheck.reason,
+      forceWooRestCheck: shouldForceRest,
+      webhookSignatureVerified: sigCheck.signatureVerified,
       endpointOverrideUrl: devCourierOverride,
       smsEndpointOverrideUrl: devSmsOverride,
       wooRestBaseOverride: devWooRestOverride,
     });
 
-    if (result.action === 'skipped_unpaid_or_status') {
+    if (result.action === 'skipped_unpaid_or_status' || result.action === 'status_synced') {
       return NextResponse.json(
         {
           success: true,
           action: result.action,
-          status: 'Skipped',
+          status: result.action === 'status_synced' ? 'Synced' : 'Skipped',
           reason: result.reason,
           order: result.order
             ? {
@@ -267,8 +366,11 @@ export async function POST(req: NextRequest) {
                 status: result.order.status,
                 paymentStatus: result.order.paymentStatus || null,
                 courierStatus: result.order.courierStatus || null,
+                waybillGenerated: Boolean(result.order.waybillGenerated),
+                waybillNumber: result.order.waybillNumber || null,
               }
             : null,
+          signatureVerification: sigCheck,
         },
         { headers: corsHeaders }
       );
@@ -431,7 +533,13 @@ export async function GET() {
       supportedTopics: [
         'order.created',
         'order.updated',
+        'payment.completed',
+        'payment.failed',
+        'order.cancelled',
+        'action.woocommerce_payment_complete',
         'action.woocommerce_order_status_processing',
+        'action.woocommerce_order_status_failed',
+        'action.woocommerce_order_status_cancelled',
         'webhook.ping',
       ],
       statusFilterPolicy:

@@ -184,6 +184,7 @@ export async function evaluateWooOrderCourierEligibility(params: {
   wooRestBaseOverride?: string;
   skipWooRestCheck?: boolean;
   forceWooRestCheck?: boolean;
+  webhookSignatureVerified?: boolean;
 }): Promise<WooEligibilityResult> {
   const {
     rawOrderObj,
@@ -194,6 +195,7 @@ export async function evaluateWooOrderCourierEligibility(params: {
     wooRestBaseOverride,
     skipWooRestCheck = false,
     forceWooRestCheck = false,
+    webhookSignatureVerified,
   } = params;
 
   let effectiveRawOrderObj = rawOrderObj;
@@ -201,15 +203,23 @@ export async function evaluateWooOrderCourierEligibility(params: {
   let wooRestError: string | undefined;
 
   const initialTruth = determineWooPaymentTruth(effectiveRawOrderObj);
+  const missingShippingLines =
+    !Array.isArray(rawOrderObj?.shipping_lines) || rawOrderObj.shipping_lines.length === 0;
+  const missingStatusField = !rawOrderObj?.status;
 
   // Check authoritative WooCommerce REST state when:
-  // 1) Caller explicitly requests a fresh REST check (e.g. Recheck / Rebooking)
-  // 2) Order arrives as pending/on-hold (payment may have completed via callback or webhook out-of-order)
-  // 3) Order is prepaid 'processing' without explicit paid proof in the webhook payload
+  // 1) Caller explicitly requests a fresh REST check (e.g. Recheck / Rebooking / payment action webhook)
+  // 2) Webhook signature was not cryptographically verified
+  // 3) Payload is minimal/incomplete (missing status or shipping_lines)
+  // 4) Order arrives as pending/on-hold (payment may have completed via callback or out-of-order)
+  // 5) Order is prepaid 'processing' without explicit paid proof in the webhook payload
   const shouldQueryWooRest =
     !skipWooRestCheck &&
     Boolean(rawOrderObj?.id) &&
     (forceWooRestCheck ||
+      webhookSignatureVerified === false ||
+      missingStatusField ||
+      missingShippingLines ||
       initialTruth.wcStatus === 'pending' ||
       initialTruth.wcStatus === 'on-hold' ||
       (initialTruth.wcStatus === 'processing' && !initialTruth.isCod && !initialTruth.hasPayloadPaidProof));

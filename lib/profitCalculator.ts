@@ -61,13 +61,15 @@ export function getGatewayFeePercentage(
     return 0.12; // 12% commission
   }
 
-  // 3% standard credit/debit card gateway
+  // 3% standard credit/debit card & online payment gateways
   if (
     normalized.includes('card') ||
     normalized.includes('online') ||
     normalized.includes('stripe') ||
     normalized.includes('webxpay') ||
-    normalized.includes('payhere')
+    normalized.includes('payhere') ||
+    normalized.includes('onepay') ||
+    normalized.includes('ceypay')
   ) {
     return 0.03; // 3%
   }

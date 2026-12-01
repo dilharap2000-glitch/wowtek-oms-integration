@@ -17,6 +17,7 @@ import {
   evaluateWooOrderCourierEligibility,
   isGiftOrNonPhysicalItem,
 } from '@/lib/wooEligibility';
+import { normalizeWooPaymentGateway } from '@/lib/deliveryClassifier';
 import {
   extractUnparsedTransExpressTracking,
   fetchAuthoritativeWooOrder,
@@ -774,48 +775,25 @@ export async function POST(req: NextRequest) {
       0
     );
 
-    const rawPayment = String(
+    const normalizedGw = normalizeWooPaymentGateway(
+      effectiveRaw || resolved.existingOrder,
+      eligibility.isCod
+    );
+    const paymentGateway =
+      normalizedGw.paymentGateway !== 'card_online' ||
       effectiveRaw?.payment_method ||
-        effectiveRaw?.payment_method_title ||
-        resolved.existingOrder?.paymentGateway ||
-        'card'
-    ).toLowerCase();
-    let paymentGateway = resolved.existingOrder?.paymentGateway || 'card_online';
-    let paymentGatewayName =
-      effectiveRaw?.payment_method_title ||
-      resolved.existingOrder?.paymentGatewayName ||
-      'Online Card Payment';
-    let gatewayFeePercent = resolved.existingOrder?.gatewayFeePercent ?? 3.0;
-
-    if (eligibility.isCod) {
-      paymentGateway = 'cash_cod';
-      paymentGatewayName = 'Cash on Delivery (COD)';
-      gatewayFeePercent = 0.0;
-    } else if (rawPayment.includes('payzy')) {
-      paymentGateway = 'payzy';
-      paymentGatewayName = 'Payzy BNPL';
-      gatewayFeePercent = 12.0;
-    } else if (rawPayment.includes('koko')) {
-      paymentGateway = 'koko';
-      paymentGatewayName = 'Koko Pay (3x Installments)';
-      gatewayFeePercent = 12.0;
-    } else if (rawPayment.includes('mintpay')) {
-      paymentGateway = 'mintpay';
-      paymentGatewayName = 'Mintpay (Pay in 3)';
-      gatewayFeePercent = 12.0;
-    } else if (rawPayment.includes('onepay')) {
-      paymentGateway = 'onepay';
-      paymentGatewayName = 'OnePay Sri Lanka';
-      gatewayFeePercent = 3.0;
-    } else if (rawPayment.includes('payhere')) {
-      paymentGateway = 'payhere';
-      paymentGatewayName = 'PayHere Online Gateway';
-      gatewayFeePercent = 3.0;
-    } else if (rawPayment.includes('bacs')) {
-      paymentGateway = 'bank_transfer';
-      paymentGatewayName = effectiveRaw?.payment_method_title || 'Direct Bank Transfer';
-      gatewayFeePercent = 0.0;
-    }
+      effectiveRaw?.payment_method_title
+        ? normalizedGw.paymentGateway
+        : resolved.existingOrder?.paymentGateway || 'card_online';
+    const paymentGatewayName =
+      normalizedGw.paymentGateway !== 'card_online' ||
+      effectiveRaw?.payment_method_title
+        ? normalizedGw.paymentGatewayName
+        : resolved.existingOrder?.paymentGatewayName || 'Online Card Payment';
+    const gatewayFeePercent =
+      normalizedGw.isKnownPrepaidGateway || eligibility.isCod
+        ? normalizedGw.gatewayFeePercent
+        : resolved.existingOrder?.gatewayFeePercent ?? normalizedGw.gatewayFeePercent;
 
     const gatewayFeeAmount = Math.round((computedTotal * gatewayFeePercent) / 100);
     const rawShippingTotal = Number(effectiveRaw?.shipping_total);

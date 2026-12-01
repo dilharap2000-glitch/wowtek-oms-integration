@@ -212,6 +212,15 @@ export async function POST(req: NextRequest) {
       const testStatus = body.status || 'processing';
       const testPaymentMethod = String(body.paymentMethod || 'cod').toLowerCase();
       const isSimulatedPaidPrepaid = testStatus === 'processing' && testPaymentMethod !== 'cod';
+      const gatewayTitleMap: Record<string, string> = {
+        mintpay: 'Mintpay (Pay in 3)',
+        payzy: 'Payzy BNPL',
+        koko: 'Koko Pay (3x Installments)',
+        onepay: 'OnePay Sri Lanka',
+        payhere: 'PayHere Online Gateway',
+        ceypay: 'CeyPay LankaQR / Online',
+        cod: 'Cash on Delivery (COD)',
+      };
       const testPayload = {
         id: testOrderId,
         status: testStatus,
@@ -222,12 +231,7 @@ export async function POST(req: NextRequest) {
         transaction_id: isSimulatedPaidPrepaid ? `TXN-${testOrderId}` : '',
         needs_payment: testStatus !== 'processing',
         payment_method: testPaymentMethod,
-        payment_method_title:
-          testPaymentMethod === 'mintpay'
-            ? 'Mintpay (Pay in 3)'
-            : testPaymentMethod !== 'cod'
-            ? 'Online Card Payment'
-            : 'Cash on Delivery (COD)',
+        payment_method_title: gatewayTitleMap[testPaymentMethod] || 'Online Card Payment',
         shipping_lines: [
           {
             method_id: 'flat_rate',
@@ -266,19 +270,24 @@ export async function POST(req: NextRequest) {
         ],
       };
 
-      // Forward directly into internal WooCommerce webhook listener
-      const webhookRes = await fetch(`${req.nextUrl.origin}/api/webhooks/woocommerce`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-wc-webhook-topic': 'order.created',
-          'x-wc-webhook-source': 'woocommerce-live-test',
-        },
-        body: JSON.stringify(testPayload),
+      const simResult = await processWooOrderWithCourier({
+        rawOrderObj: testPayload,
+        source: 'woocommerce',
+        eventTopic: 'order.created',
+        signatureReason: 'Internal OMS Simulation Dispatch',
+        skipWooRestCheck: true,
+        webhookSignatureVerified: true,
       });
 
-      const webhookData = await webhookRes.json();
-      return NextResponse.json(webhookData);
+      return NextResponse.json({
+        success: true,
+        action: simResult.action,
+        status: simResult.action === 'skipped_unpaid_or_status' ? 'Skipped' : 'Processed',
+        reason: simResult.reason,
+        order: simResult.order || null,
+        waybill: simResult.waybill || null,
+        webhookEventId: simResult.webhookEvent?.id,
+      });
     }
 
     return NextResponse.json({ success: true, message: 'Sync request received.' });
