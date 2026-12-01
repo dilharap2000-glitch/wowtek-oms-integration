@@ -33,7 +33,9 @@ function sanitizeScalarId(val: unknown): string {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const targetId = sanitizeScalarId(body?.orderId || body?.id || body?.invoiceNumber);
+    const targetId = sanitizeScalarId(
+      body?.orderId || body?.id || body?.invoiceNumber || body?.wcOrderId
+    );
     const allowManualReviewBooking = Boolean(body?.allowManualReviewBooking);
     const skipWooRestCheck = Boolean(body?.skipWooRestCheck);
 
@@ -140,12 +142,16 @@ export async function POST(req: NextRequest) {
     }
 
     const devCourierOverride =
-      process.env.NODE_ENV !== 'production' && typeof body?.endpointOverrideUrl === 'string'
-        ? body.endpointOverrideUrl
+      process.env.NODE_ENV !== 'production'
+        ? typeof body?.endpointOverrideUrl === 'string'
+          ? body.endpointOverrideUrl
+          : req.headers.get('x-wowtek-test-courier-url') || undefined
         : undefined;
     const devSmsOverride =
-      process.env.NODE_ENV !== 'production' && typeof body?.smsEndpointOverrideUrl === 'string'
-        ? body.smsEndpointOverrideUrl
+      process.env.NODE_ENV !== 'production'
+        ? typeof body?.smsEndpointOverrideUrl === 'string'
+          ? body.smsEndpointOverrideUrl
+          : req.headers.get('x-wowtek-test-sms-url') || undefined
         : undefined;
     const devWooRestOverride =
       process.env.NODE_ENV !== 'production'

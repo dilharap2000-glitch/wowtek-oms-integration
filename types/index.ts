@@ -172,8 +172,10 @@ export interface Order {
   rebookingCheckedAt?: string;
   lastWooRestCheckAt?: string;
   lastWooRestVerified?: boolean;
+  wcDateModified?: string | null;
   wcStatus?: string;
   refundedTotal?: number;
+  paymentDiagnostics?: WooPaymentDiagnostics;
   inventoryDeducted?: boolean;
   notes?: string;
   isPosSale?: boolean;
@@ -442,8 +444,11 @@ export interface ExpenseItem {
 export interface ApiIntegrationConfig {
   woocommerceUrl: string;
   woocommerceConsumerKey: string;
+  woocommerceConsumerKeyConfigured?: boolean;
   woocommerceConsumerSecret: string;
+  woocommerceConsumerSecretConfigured?: boolean;
   woocommerceWebhookSecret: string;
+  woocommerceWebhookSecretConfigured?: boolean;
   wooCourierShippingMethodIds?: string[];
   wooPickupShippingMethodIds?: string[];
   pickmeMerchantId: string;
@@ -620,4 +625,24 @@ export interface WooReconcilePreviewItem {
   recoveryReason: string;
   source: 'woo_rest' | 'oms_and_webhooks' | 'merged';
 }
+
+export interface WooPaymentDiagnostics {
+  wcOrderId: string;
+  paymentMethod: string;
+  paymentMethodTitle?: string;
+  wcStatus: string;
+  datePaid: string | null;
+  dateModified?: string | null;
+  transactionIdPresent: boolean;
+  lastWooSyncAt: string;
+  wooRestChecked: boolean;
+  wooRestConfigured: boolean;
+  wooRestSource?: string;
+  wooRestError?: string;
+  deliveryMethod: string;
+  deliveryClassification: string;
+  finalOmsPaymentClassification: string;
+  blockedReason?: string;
+}
+
 

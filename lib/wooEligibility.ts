@@ -8,6 +8,7 @@ import {
 import {
   determineWooPaymentTruth,
   fetchAuthoritativeWooOrder,
+  mergeAuthoritativeWooOrder,
   WooPaymentTruth,
 } from '@/lib/wooPaymentSync';
 
@@ -46,6 +47,7 @@ export interface WooEligibilityResult {
   shippingMethodTitle: string;
   shippingMatchedRule: string;
   verifiedViaWooRest?: boolean;
+  wooRestError?: string;
   paymentTruth: WooPaymentTruth;
   effectiveRawOrderObj: any;
 }
@@ -181,6 +183,7 @@ export async function evaluateWooOrderCourierEligibility(params: {
   allowManualReviewOverride?: boolean;
   wooRestBaseOverride?: string;
   skipWooRestCheck?: boolean;
+  forceWooRestCheck?: boolean;
 }): Promise<WooEligibilityResult> {
   const {
     rawOrderObj,
@@ -190,20 +193,24 @@ export async function evaluateWooOrderCourierEligibility(params: {
     allowManualReviewOverride = false,
     wooRestBaseOverride,
     skipWooRestCheck = false,
+    forceWooRestCheck = false,
   } = params;
 
   let effectiveRawOrderObj = rawOrderObj;
   let verifiedViaWooRest = false;
+  let wooRestError: string | undefined;
 
   const initialTruth = determineWooPaymentTruth(effectiveRawOrderObj);
 
   // Check authoritative WooCommerce REST state when:
-  // 1) Order arrives as pending/on-hold (maybe payment just finished milliseconds later / out-of-order webhook)
-  // 2) Order is processing without explicit paid proof (to double-check needs_payment / refunds)
+  // 1) Caller explicitly requests a fresh REST check (e.g. Recheck / Rebooking)
+  // 2) Order arrives as pending/on-hold (payment may have completed via callback or webhook out-of-order)
+  // 3) Order is prepaid 'processing' without explicit paid proof in the webhook payload
   const shouldQueryWooRest =
     !skipWooRestCheck &&
     Boolean(rawOrderObj?.id) &&
-    (initialTruth.wcStatus === 'pending' ||
+    (forceWooRestCheck ||
+      initialTruth.wcStatus === 'pending' ||
       initialTruth.wcStatus === 'on-hold' ||
       (initialTruth.wcStatus === 'processing' && !initialTruth.isCod && !initialTruth.hasPayloadPaidProof));
 
@@ -215,18 +222,9 @@ export async function evaluateWooOrderCourierEligibility(params: {
     });
     if (remoteRes.checked && remoteRes.order) {
       verifiedViaWooRest = true;
-      effectiveRawOrderObj = {
-        ...rawOrderObj,
-        ...remoteRes.order,
-        shipping_lines:
-          Array.isArray(remoteRes.order.shipping_lines) && remoteRes.order.shipping_lines.length > 0
-            ? remoteRes.order.shipping_lines
-            : rawOrderObj?.shipping_lines,
-        line_items:
-          Array.isArray(remoteRes.order.line_items) && remoteRes.order.line_items.length > 0
-            ? remoteRes.order.line_items
-            : rawOrderObj?.line_items,
-      };
+      effectiveRawOrderObj = mergeAuthoritativeWooOrder(remoteRes.order, rawOrderObj);
+    } else if (remoteRes.error) {
+      wooRestError = remoteRes.error;
     }
   }
 
@@ -303,6 +301,7 @@ export async function evaluateWooOrderCourierEligibility(params: {
       shippingMethodTitle: delivery.shippingMethodTitle,
       shippingMatchedRule: delivery.matchedRule,
       verifiedViaWooRest,
+      wooRestError,
       paymentTruth,
       effectiveRawOrderObj,
     };
@@ -331,6 +330,7 @@ export async function evaluateWooOrderCourierEligibility(params: {
       shippingMethodTitle: delivery.shippingMethodTitle,
       shippingMatchedRule: delivery.matchedRule,
       verifiedViaWooRest,
+      wooRestError,
       paymentTruth,
       effectiveRawOrderObj,
     };
@@ -363,6 +363,7 @@ export async function evaluateWooOrderCourierEligibility(params: {
       shippingMethodTitle: delivery.shippingMethodTitle,
       shippingMatchedRule: delivery.matchedRule,
       verifiedViaWooRest,
+      wooRestError,
       paymentTruth,
       effectiveRawOrderObj,
     };
@@ -391,6 +392,7 @@ export async function evaluateWooOrderCourierEligibility(params: {
       shippingMethodTitle: delivery.shippingMethodTitle,
       shippingMatchedRule: delivery.matchedRule,
       verifiedViaWooRest,
+      wooRestError,
       paymentTruth,
       effectiveRawOrderObj,
     };
@@ -433,6 +435,7 @@ export async function evaluateWooOrderCourierEligibility(params: {
       shippingMethodTitle: delivery.shippingMethodTitle,
       shippingMatchedRule: delivery.matchedRule,
       verifiedViaWooRest,
+      wooRestError,
       paymentTruth,
       effectiveRawOrderObj,
     };
@@ -466,6 +469,7 @@ export async function evaluateWooOrderCourierEligibility(params: {
     shippingMethodTitle: delivery.shippingMethodTitle,
     shippingMatchedRule: delivery.matchedRule,
     verifiedViaWooRest,
+    wooRestError,
     paymentTruth,
     effectiveRawOrderObj,
   };

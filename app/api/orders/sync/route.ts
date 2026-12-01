@@ -210,16 +210,24 @@ export async function POST(req: NextRequest) {
 
       // Default: WooCommerce
       const testStatus = body.status || 'processing';
+      const testPaymentMethod = String(body.paymentMethod || 'cod').toLowerCase();
+      const isSimulatedPaidPrepaid = testStatus === 'processing' && testPaymentMethod !== 'cod';
       const testPayload = {
         id: testOrderId,
         status: testStatus,
         total: totalAmount.toString(),
         currency: 'LKR',
         date_created: receivedAt,
-        date_paid: testStatus === 'processing' && body.paymentMethod === 'card' ? receivedAt : null,
+        date_paid: isSimulatedPaidPrepaid ? receivedAt : null,
+        transaction_id: isSimulatedPaidPrepaid ? `TXN-${testOrderId}` : '',
         needs_payment: testStatus !== 'processing',
-        payment_method: body.paymentMethod || 'cod',
-        payment_method_title: body.paymentMethod === 'card' ? 'Online Card Payment' : 'Cash on Delivery (COD)',
+        payment_method: testPaymentMethod,
+        payment_method_title:
+          testPaymentMethod === 'mintpay'
+            ? 'Mintpay (Pay in 3)'
+            : testPaymentMethod !== 'cod'
+            ? 'Online Card Payment'
+            : 'Cash on Delivery (COD)',
         shipping_lines: [
           {
             method_id: 'flat_rate',

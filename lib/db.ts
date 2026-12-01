@@ -41,10 +41,13 @@ export const DEFAULT_SUPPLIERS: Supplier[] = [];
 export const DEFAULT_RMA_CLAIMS: SupplierRmaClaim[] = [];
 
 const INITIAL_API_CONFIG: ApiIntegrationConfig = {
-  woocommerceUrl: 'https://store.wowtek.lk',
-  woocommerceConsumerKey: 'ck_7f99148d9a20078b671a5c68dfb9101',
-  woocommerceConsumerSecret: 'cs_8819024fba99165b4c107e3240a1b9',
-  woocommerceWebhookSecret: 'whsec_99182a4c90',
+  woocommerceUrl: '',
+  woocommerceConsumerKey: '',
+  woocommerceConsumerKeyConfigured: false,
+  woocommerceConsumerSecret: '',
+  woocommerceConsumerSecretConfigured: false,
+  woocommerceWebhookSecret: '',
+  woocommerceWebhookSecretConfigured: false,
   wooCourierShippingMethodIds: [
     'flat_rate',
     'free_shipping',
@@ -391,7 +394,11 @@ export async function saveOrder(order: Order): Promise<Order> {
     order.unregisteredItemsCount = unregCount;
     order.profitStatus = 'Pending / Inventory Not Found';
     order.netProfit = 0; // Prevent fake profit display
-    if (!order.status || order.status === 'Processing' || order.status === 'Completed') {
+    if (
+      !order.status ||
+      (order.channel !== 'woocommerce' &&
+        (order.status === 'Processing' || order.status === 'Completed'))
+    ) {
       order.status = 'Pending';
     }
   } else {
@@ -1137,6 +1144,9 @@ export async function getApiConfig(): Promise<ApiIntegrationConfig> {
           const updated = {
             ...INITIAL_API_CONFIG,
             ...data.apiConfig,
+            woocommerceConsumerKey: '',
+            woocommerceConsumerSecret: '',
+            woocommerceWebhookSecret: '',
             uberEatsClientSecret: '',
             uberEatsWebhookSecret: '',
             transExpressApiKey: '',
@@ -1162,6 +1172,18 @@ export async function getApiConfig(): Promise<ApiIntegrationConfig> {
 export async function saveApiConfig(config: ApiIntegrationConfig): Promise<ApiIntegrationConfig> {
   const safeLocalConfig: ApiIntegrationConfig = {
     ...config,
+    woocommerceConsumerKey: '',
+    woocommerceConsumerKeyConfigured:
+      Boolean(config.woocommerceConsumerKey?.trim()) ||
+      Boolean(config.woocommerceConsumerKeyConfigured),
+    woocommerceConsumerSecret: '',
+    woocommerceConsumerSecretConfigured:
+      Boolean(config.woocommerceConsumerSecret?.trim()) ||
+      Boolean(config.woocommerceConsumerSecretConfigured),
+    woocommerceWebhookSecret: '',
+    woocommerceWebhookSecretConfigured:
+      Boolean(config.woocommerceWebhookSecret?.trim()) ||
+      Boolean(config.woocommerceWebhookSecretConfigured),
     uberEatsClientSecret: '',
     uberEatsClientSecretConfigured:
       Boolean(config.uberEatsClientSecret?.trim()) || Boolean(config.uberEatsClientSecretConfigured),
@@ -1196,6 +1218,9 @@ export async function saveApiConfig(config: ApiIntegrationConfig): Promise<ApiIn
           const updated = {
             ...INITIAL_API_CONFIG,
             ...data.apiConfig,
+            woocommerceConsumerKey: '',
+            woocommerceConsumerSecret: '',
+            woocommerceWebhookSecret: '',
             uberEatsClientSecret: '',
             uberEatsWebhookSecret: '',
             transExpressApiKey: '',

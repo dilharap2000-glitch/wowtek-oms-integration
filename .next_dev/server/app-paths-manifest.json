@@ -1,8 +1,8 @@
 {
-  "/api/webhooks/woocommerce/route": "app/api/webhooks/woocommerce/route.js",
-  "/api/orders/route": "app/api/orders/route.js",
   "/api/sync/live/route": "app/api/sync/live/route.js",
-  "/api/waybills/retry/route": "app/api/waybills/retry/route.js",
   "/api/admin/auth/route": "app/api/admin/auth/route.js",
+  "/api/integrations/woocommerce/test/route": "app/api/integrations/woocommerce/test/route.js",
+  "/api/webhooks/woocommerce/route": "app/api/webhooks/woocommerce/route.js",
+  "/api/waybills/retry/route": "app/api/waybills/retry/route.js",
   "/api/woocommerce/rebooking/route": "app/api/woocommerce/rebooking/route.js"
 }

@@ -152,6 +152,9 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
       setConfig((prev) => ({
         ...prev,
         ...apiConfig,
+        woocommerceConsumerKey: '',
+        woocommerceConsumerSecret: '',
+        woocommerceWebhookSecret: '',
         uberEatsStoreId: apiConfig.uberEatsStoreId || prev.uberEatsStoreId || 'ba8761b9-5679-4bcd-845d-8b0baacf9e5d',
         uberEatsClientId: apiConfig.uberEatsClientId || apiConfig.oauthClientId || prev.uberEatsClientId || '',
         oauthClientId: apiConfig.oauthClientId || apiConfig.uberEatsClientId || prev.oauthClientId || '',
@@ -207,6 +210,11 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
     conflictWarning?: string;
   } | null>(null);
   const [tePingResult, setTePingResult] = useState<{
+    ok: boolean;
+    message: string;
+    details?: string;
+  } | null>(null);
+  const [wooPingResult, setWooPingResult] = useState<{
     ok: boolean;
     message: string;
     details?: string;
@@ -782,7 +790,62 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
     }
   };
 
+  const handlePingWooCommerce = async () => {
+    setTestingStatus((prev) => ({ ...prev, woocommerce: 'Checking REST API...' }));
+    setWooPingResult(null);
+    try {
+      const hasPendingCreds = Boolean(
+        config.woocommerceUrl?.trim() ||
+          config.woocommerceConsumerKey?.trim() ||
+          config.woocommerceConsumerSecret?.trim() ||
+          config.woocommerceWebhookSecret?.trim()
+      );
+      if (hasPendingCreds) {
+        await Promise.resolve(onSaveConfig(config));
+      }
+      const res = await fetch('/api/integrations/woocommerce/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ apiConfig: config }),
+      });
+      const data = await res.json();
+      if (res.ok && data?.ok) {
+        setTestingStatus((prev) => ({
+          ...prev,
+          woocommerce: `Connected (${data.httpStatus || res.status})`,
+        }));
+        setWooPingResult({
+          ok: true,
+          message: data.message || 'WooCommerce REST API verified.',
+          details: data.details,
+        });
+      } else {
+        const statusLabel = data?.httpStatus || res.status || 400;
+        setTestingStatus((prev) => ({ ...prev, woocommerce: `Failed (${statusLabel})` }));
+        setWooPingResult({
+          ok: false,
+          message: data?.message || `WooCommerce REST HTTP ${statusLabel}`,
+          details: data?.details,
+        });
+      }
+    } catch (err: any) {
+      setTestingStatus((prev) => ({ ...prev, woocommerce: 'Network Error' }));
+      setWooPingResult({
+        ok: false,
+        message: err?.message || 'Network error testing WooCommerce REST API.',
+      });
+    } finally {
+      setTimeout(() => {
+        setTestingStatus((prev) => ({ ...prev, woocommerce: null }));
+      }, 4500);
+    }
+  };
+
   const simulatePing = (service: string) => {
+    if (service === 'woocommerce') {
+      void handlePingWooCommerce();
+      return;
+    }
     if (service === 'ubereats') {
       void handlePingUberEats();
       return;
@@ -899,13 +962,20 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
                   type="text"
                   value={config.woocommerceUrl}
                   onChange={(e) => setConfig({ ...config, woocommerceUrl: e.target.value })}
-                  placeholder="https://store.wowtek.lk"
+                  placeholder="https://yourstore.lk"
                   className="w-full px-3 py-1.5 bg-[var(--bg-app)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] font-mono focus:outline-none focus:border-[var(--accent-primary)]"
                 />
               </div>
 
               <div>
-                <label className="block text-[var(--text-secondary)] font-medium mb-1">Consumer Key (CK)</label>
+                <label className="block text-[var(--text-secondary)] font-medium mb-1">
+                  Consumer Key (CK){' '}
+                  {config.woocommerceConsumerKeyConfigured && (
+                    <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400">
+                      (Saved on server)
+                    </span>
+                  )}
+                </label>
                 <div className="relative">
                   <input
                     type={showSecrets['wcKey'] ? 'text' : 'password'}
@@ -913,7 +983,11 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
                     onChange={(e) =>
                       setConfig({ ...config, woocommerceConsumerKey: e.target.value })
                     }
-                    placeholder="ck_7f99148d9a20078b671a5c68dfb9101"
+                    placeholder={
+                      config.woocommerceConsumerKeyConfigured
+                        ? 'Configured (leave blank to preserve)'
+                        : 'ck_...'
+                    }
                     className="w-full px-3 py-1.5 pr-9 bg-[var(--bg-app)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] font-mono focus:outline-none focus:border-[var(--accent-primary)]"
                   />
                   <button
@@ -927,7 +1001,14 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
               </div>
 
               <div>
-                <label className="block text-[var(--text-secondary)] font-medium mb-1">Consumer Secret (CS)</label>
+                <label className="block text-[var(--text-secondary)] font-medium mb-1">
+                  Consumer Secret (CS){' '}
+                  {config.woocommerceConsumerSecretConfigured && (
+                    <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400">
+                      (Saved on server)
+                    </span>
+                  )}
+                </label>
                 <div className="relative">
                   <input
                     type={showSecrets['wcSec'] ? 'text' : 'password'}
@@ -935,7 +1016,11 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
                     onChange={(e) =>
                       setConfig({ ...config, woocommerceConsumerSecret: e.target.value })
                     }
-                    placeholder="cs_8819024fba99165b4c107e3240a1b9"
+                    placeholder={
+                      config.woocommerceConsumerSecretConfigured
+                        ? 'Configured (leave blank to preserve)'
+                        : 'cs_...'
+                    }
                     className="w-full px-3 py-1.5 pr-9 bg-[var(--bg-app)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] font-mono focus:outline-none focus:border-[var(--accent-primary)]"
                   />
                   <button
@@ -949,14 +1034,25 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
               </div>
 
               <div>
-                <label className="block text-[var(--text-secondary)] font-medium mb-1">Webhook Secret (Order Created)</label>
+                <label className="block text-[var(--text-secondary)] font-medium mb-1">
+                  Webhook Secret (Order Created / Updated){' '}
+                  {config.woocommerceWebhookSecretConfigured && (
+                    <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400">
+                      (Saved on server)
+                    </span>
+                  )}
+                </label>
                 <input
-                  type="text"
+                  type="password"
                   value={config.woocommerceWebhookSecret}
                   onChange={(e) =>
                     setConfig({ ...config, woocommerceWebhookSecret: e.target.value })
                   }
-                  placeholder="whsec_99182a4c90"
+                  placeholder={
+                    config.woocommerceWebhookSecretConfigured
+                      ? 'Configured (leave blank to preserve)'
+                      : 'Enter webhook signing secret'
+                  }
                   className="w-full px-3 py-1.5 bg-[var(--bg-app)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] font-mono focus:outline-none focus:border-[var(--accent-primary)]"
                 />
               </div>
@@ -1004,6 +1100,21 @@ export const IntegrationsTab: React.FC<IntegrationsTabProps> = ({
               </div>
             </div>
           </div>
+
+          {wooPingResult && (
+            <div
+              className={`p-2.5 rounded-lg border text-[11px] space-y-0.5 ${
+                wooPingResult.ok
+                  ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-700/60 text-emerald-800 dark:text-emerald-200'
+                  : 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-700/60 text-rose-800 dark:text-rose-200'
+              }`}
+            >
+              <div className="font-semibold">{wooPingResult.message}</div>
+              {wooPingResult.details && (
+                <div className="text-[10px] opacity-85 font-mono">{wooPingResult.details}</div>
+              )}
+            </div>
+          )}
 
           <div className="p-2.5 bg-[var(--bg-subtle)] border border-[var(--border-subtle)] rounded-lg text-[10px] text-[var(--text-secondary)] mt-3">
             Shipping method is the sole courier gate (COD, Mintpay, Payzy, OnePay, PayHere &amp; Card all auto-book when Courier Delivery is selected; unknown methods route to Manual Review).

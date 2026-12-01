@@ -34,6 +34,7 @@ import {
   TransExpressWaybill,
   WebhookEvent,
   WooBookingHistoryData,
+  WooPaymentDiagnostics,
 } from '@/types';
 import { OrderActionCell, type OrderActionType } from './OrderActionCell';
 import { A4WarrantyInvoiceModal } from './A4WarrantyInvoiceModal';
@@ -109,7 +110,11 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [copiedSecret, setCopiedSecret] = useState(false);
-  const [orderActionFeedback, setOrderActionFeedback] = useState<{ message: string; isError: boolean } | null>(null);
+  const [orderActionFeedback, setOrderActionFeedback] = useState<{
+    message: string;
+    isError: boolean;
+    diagnostics?: WooPaymentDiagnostics;
+  } | null>(null);
   const [orderActionLoadingId, setOrderActionLoadingId] = useState<string | null>(null);
   const inFlightActionKeysRef = useRef<Set<string>>(new Set());
   const [selectedWooOrderModal, setSelectedWooOrderModal] = useState<{
@@ -437,21 +442,29 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
         matchedOrder?.rebookingStatus === 'READY_FOR_REBOOKING' ||
         evt.rebookingStatus === 'READY_FOR_REBOOKING');
 
+    const isExplicitCourierFailure =
+      effectiveCourierStatus === 'FAILED' ||
+      effectiveCourierStatus === 'INDETERMINATE_TIMEOUT' ||
+      effectiveCourierStatus === 'BOOKING_IN_PROGRESS' ||
+      Boolean(effectiveWaybillError);
+
     const effectiveSkipped =
       !effectiveTracking &&
       !isResolvedTerminal &&
       !isQueuedForRebooking &&
+      !isExplicitCourierFailure &&
       effectiveCourierStatus !== 'MANUAL_REVIEW' &&
+      !matchedOrder?.isPaid &&
       (evt.status === 'skipped' || effectiveCourierStatus === 'PENDING_PAYMENT');
 
     const effectiveSuccess =
       Boolean(effectiveTracking) ||
       isResolvedTerminal ||
-      (evt.status === 'success' && !effectiveSkipped && !isQueuedForRebooking);
+      (evt.status === 'success' && !effectiveSkipped && !isQueuedForRebooking && !isExplicitCourierFailure);
 
     const isReconciled =
       Boolean(evt.reconciledAt) ||
-      (evt.status === 'skipped' && (Boolean(effectiveTracking) || isResolvedTerminal));
+      (evt.status === 'skipped' && (Boolean(effectiveTracking) || isResolvedTerminal || Boolean(matchedOrder?.isPaid)));
 
     return {
       matchedOrder,
@@ -666,8 +679,9 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
         setOrderActionFeedback({
           message: data?.error || 'Failed to verify WooCommerce order status.',
           isError: true,
+          diagnostics: data?.diagnostics,
         });
-        setTimeout(() => setOrderActionFeedback(null), 6000);
+        setTimeout(() => setOrderActionFeedback(null), 8500);
         return;
       }
 
@@ -680,6 +694,17 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
               (updatedOrder.invoiceNumber && item.invoiceNumber === updatedOrder.invoiceNumber) ||
               (updatedOrder.id && item.orderId === updatedOrder.id);
             if (!matches) return item;
+            const nextEventStatus: WebhookEvent['status'] =
+              updatedOrder.courierStatus === 'PENDING_PAYMENT'
+                ? 'skipped'
+                : updatedOrder.courierStatus === 'FAILED'
+                ? 'failed'
+                : updatedOrder.waybillGenerated ||
+                  updatedOrder.courierStatus === 'COURIER_NOT_REQUIRED' ||
+                  updatedOrder.courierStatus === 'READY_FOR_REBOOKING' ||
+                  updatedOrder.isPaid
+                ? 'success'
+                : item.status;
             return {
               ...item,
               orderId: updatedOrder.id,
@@ -691,21 +716,27 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
               shippingMethodTitle: updatedOrder.shippingMethodTitle,
               waybillNumber: updatedOrder.waybillNumber || item.waybillNumber,
               waybillError: updatedOrder.waybillError,
+              skipReason:
+                updatedOrder.courierStatus === 'PENDING_PAYMENT' ||
+                updatedOrder.courierStatus === 'COURIER_NOT_REQUIRED'
+                  ? updatedOrder.courierSkipReason
+                  : undefined,
+              courierSkipReason:
+                updatedOrder.courierStatus === 'PENDING_PAYMENT' ||
+                updatedOrder.courierStatus === 'COURIER_NOT_REQUIRED'
+                  ? updatedOrder.courierSkipReason
+                  : undefined,
               smsSent: updatedOrder.smsConfirmationSent || item.smsSent,
               smsStatus: updatedOrder.smsStatus || item.smsStatus,
               smsCampaignId: updatedOrder.smsCampaignId || item.smsCampaignId,
               rebookingStatus: updatedOrder.rebookingStatus,
               rebookingReason: updatedOrder.rebookingReason,
-              status:
-                updatedOrder.waybillGenerated ||
-                updatedOrder.courierStatus === 'COURIER_NOT_REQUIRED' ||
-                updatedOrder.courierStatus === 'READY_FOR_REBOOKING'
-                  ? 'success'
-                  : item.status,
+              status: nextEventStatus,
               reconciledAt:
                 updatedOrder.courierStatus === 'READY_FOR_REBOOKING' ||
                 updatedOrder.courierStatus === 'BOOKED' ||
-                updatedOrder.courierStatus === 'COURIER_NOT_REQUIRED'
+                updatedOrder.courierStatus === 'COURIER_NOT_REQUIRED' ||
+                updatedOrder.isPaid
                   ? new Date().toISOString()
                   : item.reconciledAt,
             };
@@ -727,8 +758,9 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
             ? 'Rebooking check completed.'
             : 'WooCommerce payment status refreshed.'),
         isError: isBlockedWarning,
+        diagnostics: data.diagnostics,
       });
-      setTimeout(() => setOrderActionFeedback(null), 6500);
+      setTimeout(() => setOrderActionFeedback(null), 8500);
     } catch (err: any) {
       setOrderActionFeedback({
         message: err?.message || 'Failed to contact WooCommerce rebooking endpoint.',
@@ -1692,6 +1724,22 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
                           Rebooking State: <strong>{bookingHistoryModal.data.order.rebookingStatus}</strong>
                         </div>
                       )}
+                      {bookingHistoryModal.data.order?.paymentDiagnostics && (
+                        <div className="pt-1 mt-1 border-t border-[var(--border-subtle)] space-y-0.5 text-[10px]">
+                          <div>
+                            Gateway: <strong>{bookingHistoryModal.data.order.paymentDiagnostics.paymentMethod}</strong> ·
+                            REST Synced: <strong>{bookingHistoryModal.data.order.paymentDiagnostics.wooRestChecked ? 'Yes' : 'No'}</strong>
+                          </div>
+                          <div>
+                            Date Paid: <strong>{bookingHistoryModal.data.order.paymentDiagnostics.datePaid || 'None'}</strong> ·
+                            Tx ID: <strong>{bookingHistoryModal.data.order.paymentDiagnostics.transactionIdPresent ? 'Present' : 'Missing'}</strong>
+                          </div>
+                          <div>
+                            Delivery: <strong>{bookingHistoryModal.data.order.paymentDiagnostics.deliveryMethod}</strong> ·
+                            Class: <strong>{bookingHistoryModal.data.order.paymentDiagnostics.finalOmsPaymentClassification}</strong>
+                          </div>
+                        </div>
+                      )}
                     </div>
 
                     <div className="p-3 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)] space-y-1 font-mono text-[11px]">
@@ -1850,18 +1898,38 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
       {/* Action Feedback Toast */}
       {orderActionFeedback && (
         <div
-          className={`fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-xl text-xs font-semibold shadow-2xl flex items-center gap-2 border max-w-md ${
+          className={`fixed bottom-6 right-6 z-50 px-4 py-3 rounded-xl text-xs font-semibold shadow-2xl border max-w-md space-y-1.5 ${
             orderActionFeedback.isError
               ? 'bg-rose-50 text-rose-800 border-rose-300 dark:bg-rose-950 dark:text-rose-200 dark:border-rose-700/60'
               : 'bg-[var(--badge-ready-bg)] text-[var(--badge-ready-text)] border-[var(--border-subtle)]'
           }`}
         >
-          {orderActionFeedback.isError ? (
-            <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
-          ) : (
-            <Check className="w-4 h-4 shrink-0" />
+          <div className="flex items-start gap-2">
+            {orderActionFeedback.isError ? (
+              <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+            ) : (
+              <Check className="w-4 h-4 shrink-0 mt-0.5" />
+            )}
+            <span>{orderActionFeedback.message}</span>
+          </div>
+          {orderActionFeedback.diagnostics && (
+            <div className="pl-6 font-mono text-[10px] font-normal opacity-90 space-y-0.5 border-t border-current/15 pt-1">
+              <div>
+                WC #{orderActionFeedback.diagnostics.wcOrderId} · {orderActionFeedback.diagnostics.paymentMethod} · WC: {orderActionFeedback.diagnostics.wcStatus} → OMS: {orderActionFeedback.diagnostics.finalOmsPaymentClassification}
+              </div>
+              <div>
+                REST Checked: {orderActionFeedback.diagnostics.wooRestChecked ? 'Yes' : 'No'} · Date Paid: {orderActionFeedback.diagnostics.datePaid || 'None'} · TxID: {orderActionFeedback.diagnostics.transactionIdPresent ? 'Yes' : 'No'}
+              </div>
+              <div>
+                Delivery: {orderActionFeedback.diagnostics.deliveryMethod} ({orderActionFeedback.diagnostics.deliveryClassification})
+              </div>
+              {orderActionFeedback.diagnostics.blockedReason && (
+                <div className="text-rose-700 dark:text-rose-300">
+                  Reason: {orderActionFeedback.diagnostics.blockedReason}
+                </div>
+              )}
+            </div>
           )}
-          <span>{orderActionFeedback.message}</span>
         </div>
       )}
     </div>

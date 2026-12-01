@@ -12,6 +12,7 @@ import {
   extractUnparsedTransExpressTracking,
   fetchAuthoritativeWooOrder,
   fetchRecentWooOrders,
+  mergeAuthoritativeWooOrder,
   resolveWooRestCredentials,
 } from '@/lib/wooPaymentSync';
 import {
@@ -300,7 +301,7 @@ async function buildReconcileCandidates(params: {
 
     // Prioritize live Woo REST truth -> then raw webhook payload -> then OMS record
     const rawObj = restRaw
-      ? { ...(webhookRaw || {}), ...restRaw }
+      ? mergeAuthoritativeWooOrder(restRaw, webhookRaw)
       : webhookRaw || mapOmsOrderToSyntheticWcRaw(omsOrder);
 
     const source: CandidateBundle['source'] =

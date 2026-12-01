@@ -18,6 +18,11 @@ import {
   DEFAULT_PICKUP_SHIPPING_METHOD_IDS,
   parseConfiguredMethodIdList,
 } from '@/lib/deliveryClassifier';
+import {
+  KNOWN_PLACEHOLDER_WC_KEYS,
+  KNOWN_PLACEHOLDER_WC_SECRETS,
+  KNOWN_PLACEHOLDER_WC_URLS,
+} from '@/lib/wooPaymentSync';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,7 +56,34 @@ function redactApiConfigForClient(apiConfig: Record<string, any> | null | undefi
     rawSmsKey.toLowerCase() !== 'smslenz_live_token_77192' &&
     rawSmsKey.toLowerCase() !== 'your_smslenz_api_key_here';
 
+  const rawWcUrl = typeof apiConfig.woocommerceUrl === 'string' ? apiConfig.woocommerceUrl.trim() : '';
+  const cleanedWcUrl =
+    rawWcUrl && !KNOWN_PLACEHOLDER_WC_URLS.has(rawWcUrl.toLowerCase()) ? rawWcUrl : '';
+  const rawWcKey =
+    typeof apiConfig.woocommerceConsumerKey === 'string'
+      ? apiConfig.woocommerceConsumerKey.trim()
+      : '';
+  const hasWcKey =
+    Boolean(rawWcKey) && !KNOWN_PLACEHOLDER_WC_KEYS.has(rawWcKey.toLowerCase());
+  const rawWcSecret =
+    typeof apiConfig.woocommerceConsumerSecret === 'string'
+      ? apiConfig.woocommerceConsumerSecret.trim()
+      : '';
+  const hasWcSecret =
+    Boolean(rawWcSecret) && !KNOWN_PLACEHOLDER_WC_SECRETS.has(rawWcSecret.toLowerCase());
+  const rawWcWebhookSecret =
+    typeof apiConfig.woocommerceWebhookSecret === 'string'
+      ? apiConfig.woocommerceWebhookSecret.trim()
+      : '';
+  const hasWcWebhookSecret =
+    Boolean(rawWcWebhookSecret) &&
+    rawWcWebhookSecret.toLowerCase() !== 'whsec_99182a4c90' &&
+    rawWcWebhookSecret.toLowerCase() !== 'placeholder';
+
   const {
+    woocommerceConsumerKey: _wc1,
+    woocommerceConsumerSecret: _wc2,
+    woocommerceWebhookSecret: _wc3,
     uberEatsClientSecret: _s1,
     oauthClientSecret: _s2,
     clientSecret: _s3,
@@ -72,6 +104,15 @@ function redactApiConfigForClient(apiConfig: Record<string, any> | null | undefi
 
   return {
     ...safeConfig,
+    woocommerceUrl: cleanedWcUrl,
+    woocommerceConsumerKey: '',
+    woocommerceConsumerKeyConfigured: hasWcKey || Boolean(process.env.WC_CONSUMER_KEY?.trim()),
+    woocommerceConsumerSecret: '',
+    woocommerceConsumerSecretConfigured:
+      hasWcSecret || Boolean(process.env.WC_CONSUMER_SECRET?.trim()),
+    woocommerceWebhookSecret: '',
+    woocommerceWebhookSecretConfigured:
+      hasWcWebhookSecret || Boolean(process.env.WC_WEBHOOK_SECRET?.trim()),
     wooCourierShippingMethodIds: parseConfiguredMethodIdList(
       safeConfig.wooCourierShippingMethodIds,
       DEFAULT_COURIER_SHIPPING_METHOD_IDS
@@ -171,6 +212,12 @@ export async function POST(req: NextRequest) {
           const existingApiConfig = (existingDoc?.apiConfig || {}) as Record<string, any>;
 
           const {
+            woocommerceConsumerKey: incomingWcKey,
+            woocommerceConsumerKeyConfigured: _ignoredWcKeyFlag,
+            woocommerceConsumerSecret: incomingWcSecret,
+            woocommerceConsumerSecretConfigured: _ignoredWcSecretFlag,
+            woocommerceWebhookSecret: incomingWcWebhookSecret,
+            woocommerceWebhookSecretConfigured: _ignoredWcWebhookFlag,
             uberEatsClientSecret: incomingSecret,
             uberEatsClientSecretConfigured: _ignoredFlag,
             uberEatsWebhookSecret: incomingWebhookSecret,
@@ -188,6 +235,73 @@ export async function POST(req: NextRequest) {
             ...existingApiConfig,
             ...restIncoming,
           };
+
+          // WooCommerce URL & credential preservation (never save placeholder constants)
+          if (typeof restIncoming.woocommerceUrl === 'string') {
+            const trimmedWcUrl = restIncoming.woocommerceUrl.trim().replace(/\/+$/, '');
+            if (trimmedWcUrl && !KNOWN_PLACEHOLDER_WC_URLS.has(trimmedWcUrl.toLowerCase())) {
+              mergedConfig.woocommerceUrl = trimmedWcUrl;
+            } else if (
+              typeof existingApiConfig.woocommerceUrl === 'string' &&
+              existingApiConfig.woocommerceUrl.trim() &&
+              !KNOWN_PLACEHOLDER_WC_URLS.has(existingApiConfig.woocommerceUrl.trim().toLowerCase())
+            ) {
+              mergedConfig.woocommerceUrl = existingApiConfig.woocommerceUrl.trim();
+            } else {
+              delete mergedConfig.woocommerceUrl;
+            }
+          }
+
+          const cleanedWcKey = typeof incomingWcKey === 'string' ? incomingWcKey.trim() : '';
+          if (cleanedWcKey && !KNOWN_PLACEHOLDER_WC_KEYS.has(cleanedWcKey.toLowerCase())) {
+            mergedConfig.woocommerceConsumerKey = cleanedWcKey;
+          } else if (
+            typeof existingApiConfig.woocommerceConsumerKey === 'string' &&
+            existingApiConfig.woocommerceConsumerKey.trim() &&
+            !KNOWN_PLACEHOLDER_WC_KEYS.has(
+              existingApiConfig.woocommerceConsumerKey.trim().toLowerCase()
+            )
+          ) {
+            mergedConfig.woocommerceConsumerKey = existingApiConfig.woocommerceConsumerKey.trim();
+          } else {
+            delete mergedConfig.woocommerceConsumerKey;
+          }
+
+          const cleanedWcSecret =
+            typeof incomingWcSecret === 'string' ? incomingWcSecret.trim() : '';
+          if (cleanedWcSecret && !KNOWN_PLACEHOLDER_WC_SECRETS.has(cleanedWcSecret.toLowerCase())) {
+            mergedConfig.woocommerceConsumerSecret = cleanedWcSecret;
+          } else if (
+            typeof existingApiConfig.woocommerceConsumerSecret === 'string' &&
+            existingApiConfig.woocommerceConsumerSecret.trim() &&
+            !KNOWN_PLACEHOLDER_WC_SECRETS.has(
+              existingApiConfig.woocommerceConsumerSecret.trim().toLowerCase()
+            )
+          ) {
+            mergedConfig.woocommerceConsumerSecret =
+              existingApiConfig.woocommerceConsumerSecret.trim();
+          } else {
+            delete mergedConfig.woocommerceConsumerSecret;
+          }
+
+          const cleanedWcWebhookSecret =
+            typeof incomingWcWebhookSecret === 'string' ? incomingWcWebhookSecret.trim() : '';
+          if (
+            cleanedWcWebhookSecret &&
+            cleanedWcWebhookSecret.toLowerCase() !== 'whsec_99182a4c90' &&
+            cleanedWcWebhookSecret.toLowerCase() !== 'placeholder'
+          ) {
+            mergedConfig.woocommerceWebhookSecret = cleanedWcWebhookSecret;
+          } else if (
+            typeof existingApiConfig.woocommerceWebhookSecret === 'string' &&
+            existingApiConfig.woocommerceWebhookSecret.trim() &&
+            existingApiConfig.woocommerceWebhookSecret.trim().toLowerCase() !== 'whsec_99182a4c90'
+          ) {
+            mergedConfig.woocommerceWebhookSecret =
+              existingApiConfig.woocommerceWebhookSecret.trim();
+          } else {
+            delete mergedConfig.woocommerceWebhookSecret;
+          }
 
           const rawIncomingClientId =
             restIncoming.uberEatsClientId ?? restIncoming.oauthClientId;

@@ -13,6 +13,12 @@ export const KNOWN_PLACEHOLDER_WC_KEYS = new Set([
   'placeholder',
 ]);
 
+export const KNOWN_PLACEHOLDER_WC_SECRETS = new Set([
+  'cs_8819024fba99165b4c107e3240a1b9',
+  'your_woocommerce_consumer_secret',
+  'placeholder',
+]);
+
 export interface WooRestCredentials {
   configured: boolean;
   wcUrl: string;
@@ -33,6 +39,7 @@ export interface WooPaymentTruth {
   shouldBookCourier: boolean;
   datePaid: string | null;
   dateCompleted: string | null;
+  dateModified: string | null;
   transactionId?: string;
   reason: string;
 }
@@ -41,14 +48,28 @@ function escapeRegExp(val: string): string {
   return val.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function hasMetaFlag(metaList: any[], keyMatcher: RegExp, truthyValue?: boolean): boolean {
+function hasNonEmptyMeta(metaList: any[], keyMatcher: RegExp): boolean {
   if (!Array.isArray(metaList)) return false;
   for (const m of metaList) {
     const k = String(m?.key || '').trim().toLowerCase();
     if (!keyMatcher.test(k)) continue;
-    if (!truthyValue) return true;
+    const rawVal = m?.value;
+    if (rawVal === null || rawVal === undefined) continue;
+    const v = String(rawVal).trim().toLowerCase();
+    if (v && v !== '0' && v !== 'false' && v !== 'null' && v !== 'pending' && v !== 'failed' && v !== 'cancelled') {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasMetaStatusMatch(metaList: any[], keyMatcher: RegExp, valueMatcher: RegExp): boolean {
+  if (!Array.isArray(metaList)) return false;
+  for (const m of metaList) {
+    const k = String(m?.key || '').trim().toLowerCase();
+    if (!keyMatcher.test(k)) continue;
     const v = String(m?.value ?? '').trim().toLowerCase();
-    if (v === '1' || v === 'true' || v === 'yes' || v === 'y') return true;
+    if (valueMatcher.test(v)) return true;
   }
   return false;
 }
@@ -114,6 +135,7 @@ export function resolveWooRestCredentials(
         s &&
         !KNOWN_PLACEHOLDER_WC_URLS.has(u.toLowerCase()) &&
         !KNOWN_PLACEHOLDER_WC_KEYS.has(k.toLowerCase()) &&
+        !KNOWN_PLACEHOLDER_WC_SECRETS.has(s.toLowerCase()) &&
         Boolean(validateSafeWooOrigin(u, allowDevLocal))
     );
 
@@ -199,6 +221,116 @@ export async function fetchAuthoritativeWooOrder(params: {
       checked: false,
       configured: true,
       error: err?.message || 'WooCommerce REST connection error',
+    };
+  }
+}
+
+/**
+ * Uses the live WooCommerce REST response as the authoritative source of truth.
+ * Never carries over stale payment_status, is_paid, needs_payment, status, date_paid,
+ * or transaction_id fields from old webhook payloads or MongoDB order snapshots.
+ */
+export function mergeAuthoritativeWooOrder(remoteOrder: any, fallbackContext?: any): any {
+  if (!remoteOrder || typeof remoteOrder !== 'object') {
+    return fallbackContext;
+  }
+
+  const remoteShippingLines = Array.isArray(remoteOrder.shipping_lines)
+    ? remoteOrder.shipping_lines
+    : [];
+  const remoteLineItems = Array.isArray(remoteOrder.line_items)
+    ? remoteOrder.line_items
+    : [];
+
+  return {
+    ...remoteOrder,
+    shipping_lines:
+      remoteShippingLines.length > 0
+        ? remoteShippingLines
+        : Array.isArray(fallbackContext?.shipping_lines)
+        ? fallbackContext.shipping_lines
+        : [],
+    line_items:
+      remoteLineItems.length > 0
+        ? remoteLineItems
+        : Array.isArray(fallbackContext?.line_items)
+        ? fallbackContext.line_items
+        : [],
+  };
+}
+
+export async function testWooRestConnection(
+  apiConfig?: Partial<ApiIntegrationConfig> | null,
+  overrideBaseUrl?: string
+): Promise<{
+  ok: boolean;
+  configured: boolean;
+  source: WooRestCredentials['source'];
+  storeUrl: string;
+  httpStatus?: number;
+  message: string;
+  details?: string;
+}> {
+  const creds = resolveWooRestCredentials(apiConfig, overrideBaseUrl);
+  if (!creds.configured) {
+    return {
+      ok: false,
+      configured: false,
+      source: creds.source,
+      storeUrl: apiConfig?.woocommerceUrl || '',
+      httpStatus: 400,
+      message:
+        'WooCommerce REST API credentials are not configured (replace placeholder URL / Consumer Key / Consumer Secret in Integrations or set WC_URL, WC_CONSUMER_KEY, WC_CONSUMER_SECRET).',
+    };
+  }
+
+  try {
+    const url = new URL(`${creds.wcUrl}/wp-json/wc/v3/orders`);
+    url.searchParams.set('per_page', '1');
+    const auth = Buffer.from(`${creds.wcKey}:${creds.wcSecret}`).toString('base64');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const res = await fetch(url.toString(), {
+      headers: {
+        Authorization: `Basic ${auth}`,
+        Accept: 'application/json',
+      },
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+
+    if (!res.ok) {
+      return {
+        ok: false,
+        configured: true,
+        source: creds.source,
+        storeUrl: creds.wcUrl,
+        httpStatus: res.status,
+        message: `WooCommerce REST API returned HTTP ${res.status}`,
+        details:
+          res.status === 401 || res.status === 403
+            ? 'Check Read/Write permissions on Consumer Key and Consumer Secret.'
+            : 'Verify Store Base URL supports /wp-json/wc/v3/orders.',
+      };
+    }
+
+    return {
+      ok: true,
+      configured: true,
+      source: creds.source,
+      storeUrl: creds.wcUrl,
+      httpStatus: res.status,
+      message: `Connected to WooCommerce REST API (HTTP ${res.status} OK)`,
+      details: `Source: ${creds.source} · Store: ${creds.wcUrl}`,
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      configured: true,
+      source: creds.source,
+      storeUrl: creds.wcUrl,
+      httpStatus: 502,
+      message: err?.message || 'Unable to reach WooCommerce REST API.',
     };
   }
 }
@@ -321,22 +453,60 @@ export function determineWooPaymentTruth(rawOrderObj: any): WooPaymentTruth {
     .toLowerCase()
     .trim();
 
-  const datePaid = rawOrderObj?.date_paid || rawOrderObj?.date_paid_gmt || null;
-  const dateCompleted = rawOrderObj?.date_completed || rawOrderObj?.date_completed_gmt || null;
-  const transactionId = rawOrderObj?.transaction_id
-    ? String(rawOrderObj.transaction_id).trim() || undefined
-    : undefined;
+  const rawDatePaid = rawOrderObj?.date_paid || rawOrderObj?.date_paid_gmt || null;
+  const datePaid =
+    typeof rawDatePaid === 'string' && rawDatePaid.trim() ? rawDatePaid.trim() : null;
+  const rawDateCompleted =
+    rawOrderObj?.date_completed || rawOrderObj?.date_completed_gmt || null;
+  const dateCompleted =
+    typeof rawDateCompleted === 'string' && rawDateCompleted.trim()
+      ? rawDateCompleted.trim()
+      : null;
+  const rawDateModified =
+    rawOrderObj?.date_modified || rawOrderObj?.date_modified_gmt || null;
+  const dateModified =
+    typeof rawDateModified === 'string' && rawDateModified.trim()
+      ? rawDateModified.trim()
+      : null;
+
+  const rawTxId = rawOrderObj?.transaction_id ? String(rawOrderObj.transaction_id).trim() : '';
+  const transactionId =
+    rawTxId && rawTxId.toLowerCase() !== 'null' && rawTxId.toLowerCase() !== 'undefined'
+      ? rawTxId
+      : undefined;
+
+  const hasMetaPaidProof =
+    hasNonEmptyMeta(metaList, /^(_paid_date|_date_paid|paid_at)$/i) ||
+    hasNonEmptyMeta(
+      metaList,
+      /^(_?mintpay_(purchase|order|transaction|txn|payment)_?(id|ref)|_?payzy_.*(id|ref)|_?payhere_.*(id|payment_id)|_?onepay_.*(id|ref)|_?transaction_id)$/i
+    ) ||
+    hasMetaStatusMatch(
+      metaList,
+      /^(_?mintpay_?(payment_)?status|_?payzy_status|_?payhere_status|_?onepay_status|_?payment_status)$/i,
+      /^(paid|completed|approved|success|succeeded|settled)$/i
+    );
+
+  const explicitlyUnpaid =
+    rawOrderObj?.is_paid === false ||
+    rawOrderObj?.needs_payment === true ||
+    explicitPaymentStatus === 'unpaid' ||
+    explicitPaymentStatus === 'pending' ||
+    explicitPaymentStatus === 'failed' ||
+    explicitPaymentStatus === 'on-hold' ||
+    explicitPaymentStatus === 'cancelled';
 
   const hasPayloadPaidProof = Boolean(
-    datePaid ||
-      rawOrderObj?.set_paid === true ||
-      rawOrderObj?.is_paid === true ||
-      Boolean(transactionId) ||
-      hasMetaFlag(metaList, /^(_paid_date|_date_paid|paid_at)$/i) ||
-      rawOrderObj?.needs_payment === false ||
-      explicitPaymentStatus === 'paid' ||
-      explicitPaymentStatus === 'completed' ||
-      (wcStatus === 'completed' && !isCod)
+    !explicitlyUnpaid &&
+      (datePaid ||
+        rawOrderObj?.set_paid === true ||
+        rawOrderObj?.is_paid === true ||
+        Boolean(transactionId) ||
+        hasMetaPaidProof ||
+        rawOrderObj?.needs_payment === false ||
+        explicitPaymentStatus === 'paid' ||
+        explicitPaymentStatus === 'completed' ||
+        (wcStatus === 'completed' && !isCod && Boolean(dateCompleted || rawOrderObj?.is_paid !== false)))
   );
 
   // Explicit cancelled / failed / refunded statuses
@@ -353,6 +523,7 @@ export function determineWooPaymentTruth(rawOrderObj: any): WooPaymentTruth {
       shouldBookCourier: false,
       datePaid,
       dateCompleted,
+      dateModified,
       transactionId,
       reason: `Order refunded in WooCommerce (${wcStatus}). Courier booking disabled.`,
     };
@@ -371,6 +542,7 @@ export function determineWooPaymentTruth(rawOrderObj: any): WooPaymentTruth {
       shouldBookCourier: false,
       datePaid,
       dateCompleted,
+      dateModified,
       transactionId,
       reason: 'Order cancelled in WooCommerce. Courier booking disabled.',
     };
@@ -389,6 +561,7 @@ export function determineWooPaymentTruth(rawOrderObj: any): WooPaymentTruth {
       shouldBookCourier: false,
       datePaid,
       dateCompleted,
+      dateModified,
       transactionId,
       reason: 'WooCommerce payment failed. Courier booking disabled.',
     };
@@ -407,6 +580,7 @@ export function determineWooPaymentTruth(rawOrderObj: any): WooPaymentTruth {
       shouldBookCourier: false,
       datePaid,
       dateCompleted,
+      dateModified,
       transactionId,
       reason: 'Order status is on-hold (awaiting payment verification in WooCommerce).',
     };
@@ -425,6 +599,7 @@ export function determineWooPaymentTruth(rawOrderObj: any): WooPaymentTruth {
       shouldBookCourier: false,
       datePaid,
       dateCompleted,
+      dateModified,
       transactionId,
       reason: 'Order status is pending payment in WooCommerce.',
     };
@@ -432,17 +607,67 @@ export function determineWooPaymentTruth(rawOrderObj: any): WooPaymentTruth {
 
   // Processing or Completed statuses
   if (wcStatus === 'processing' || wcStatus === 'completed') {
-    const explicitlyUnpaid =
-      rawOrderObj?.needs_payment === true ||
-      explicitPaymentStatus === 'unpaid' ||
-      explicitPaymentStatus === 'pending' ||
-      explicitPaymentStatus === 'failed';
+    if (isCod) {
+      if (
+        explicitPaymentStatus === 'unpaid' ||
+        explicitPaymentStatus === 'failed' ||
+        explicitPaymentStatus === 'cancelled'
+      ) {
+        return {
+          wcStatus,
+          isPaid: false,
+          isCod,
+          isFullyRefunded: false,
+          refundedTotal,
+          hasPayloadPaidProof: false,
+          paymentStatusLabel: 'Pending',
+          omsOrderStatus: 'Pending',
+          shouldBookCourier: false,
+          datePaid,
+          dateCompleted,
+          dateModified,
+          transactionId,
+          reason: `WooCommerce COD order reports '${explicitPaymentStatus}' despite status '${wcStatus}'.`,
+        };
+      }
+      const codPaidConfirmed = Boolean(hasPayloadPaidProof || wcStatus === 'completed');
+      return {
+        wcStatus,
+        isPaid: codPaidConfirmed,
+        isCod: true,
+        isFullyRefunded: false,
+        refundedTotal,
+        hasPayloadPaidProof: codPaidConfirmed,
+        paymentStatusLabel: codPaidConfirmed ? 'Paid' : 'COD',
+        omsOrderStatus: wcStatus === 'completed' ? 'Completed' : 'Processing',
+        shouldBookCourier: true,
+        datePaid: datePaid || (wcStatus === 'completed' ? dateCompleted : null),
+        dateCompleted,
+        dateModified,
+        transactionId,
+        reason:
+          wcStatus === 'completed'
+            ? 'WooCommerce COD order completed & verified.'
+            : 'WooCommerce COD order confirmed in processing status.',
+      };
+    }
 
-    if (explicitlyUnpaid) {
+    // Prepaid gateway (Mintpay, Payzy, OnePay, PayHere, Card, etc.):
+    // Do NOT assume 'processing' alone means paid without authoritative WooCommerce verification
+    // (date_paid, transaction_id, is_paid=true, needs_payment=false, or gateway paid meta).
+    if (explicitlyUnpaid || !hasPayloadPaidProof) {
+      const detailReason =
+        rawOrderObj?.is_paid === false
+          ? 'WooCommerce reports is_paid=false'
+          : rawOrderObj?.needs_payment === true
+          ? 'WooCommerce reports needs_payment=true'
+          : explicitPaymentStatus
+          ? `WooCommerce order reports '${explicitPaymentStatus}'`
+          : `Missing payment proof (no date_paid, transaction_id, is_paid=true, or needs_payment=false)`;
       return {
         wcStatus,
         isPaid: false,
-        isCod,
+        isCod: false,
         isFullyRefunded: false,
         refundedTotal,
         hasPayloadPaidProof: false,
@@ -451,31 +676,30 @@ export function determineWooPaymentTruth(rawOrderObj: any): WooPaymentTruth {
         shouldBookCourier: false,
         datePaid,
         dateCompleted,
+        dateModified,
         transactionId,
-        reason: `WooCommerce order reports '${explicitPaymentStatus || 'needs_payment=true'}' despite status '${wcStatus}'.`,
+        reason: `${detailReason} despite status '${wcStatus}'.`,
       };
     }
 
-    const paidConfirmed = !isCod ? true : Boolean(hasPayloadPaidProof || wcStatus === 'completed');
     return {
       wcStatus,
-      isPaid: paidConfirmed,
-      isCod,
+      isPaid: true,
+      isCod: false,
       isFullyRefunded: false,
       refundedTotal,
-      hasPayloadPaidProof: paidConfirmed,
-      paymentStatusLabel: isCod ? (paidConfirmed ? 'Paid' : 'COD') : 'Paid',
+      hasPayloadPaidProof: true,
+      paymentStatusLabel: 'Paid',
       omsOrderStatus: wcStatus === 'completed' ? 'Completed' : 'Processing',
       shouldBookCourier: true,
       datePaid: datePaid || (wcStatus === 'completed' ? dateCompleted : null),
       dateCompleted,
+      dateModified,
       transactionId,
       reason:
         wcStatus === 'completed'
           ? 'WooCommerce order status is completed & payment verified.'
-          : isCod
-          ? 'WooCommerce COD order confirmed in processing status.'
-          : 'WooCommerce prepaid payment confirmed in processing status.',
+          : 'WooCommerce prepaid payment verified in processing status.',
     };
   }
 
@@ -492,6 +716,7 @@ export function determineWooPaymentTruth(rawOrderObj: any): WooPaymentTruth {
     shouldBookCourier: false,
     datePaid,
     dateCompleted,
+    dateModified,
     transactionId,
     reason: `Order status '${wcStatus}' is not confirmed for shipping.`,
   };

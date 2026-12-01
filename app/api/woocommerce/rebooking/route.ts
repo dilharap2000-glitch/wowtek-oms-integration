@@ -20,6 +20,7 @@ import {
 import {
   extractUnparsedTransExpressTracking,
   fetchAuthoritativeWooOrder,
+  mergeAuthoritativeWooOrder,
   resolveWooRestCredentials,
 } from '@/lib/wooPaymentSync';
 import { resolveCustomerSmsPhone } from '@/lib/trackingSms';
@@ -31,6 +32,7 @@ import {
   ProductAlias,
   TransExpressWaybill,
   WooBookingHistoryData,
+  WooPaymentDiagnostics,
 } from '@/types';
 
 export const dynamic = 'force-dynamic';
@@ -234,6 +236,12 @@ async function resolveOrderRecords(params: {
     if (stableOrderId) evtOr.push({ orderId: stableOrderId });
     if (params.orderIdInput) evtOr.push({ orderId: params.orderIdInput });
     if (params.webhookEventIdInput) evtOr.push({ id: params.webhookEventIdInput });
+    if (finalWcId) {
+      evtOr.push({ 'rawPayload.id': finalWcId });
+      if (Number.isFinite(Number(finalWcId))) {
+        evtOr.push({ 'rawPayload.id': Number(finalWcId) });
+      }
+    }
     if (evtOr.length > 0) {
       relatedEvents = await db
         .collection('webhook_events')
@@ -249,8 +257,10 @@ async function resolveOrderRecords(params: {
         (ev) =>
           (finalInvoice && ev.invoiceNumber === finalInvoice) ||
           (stableOrderId && ev.orderId === stableOrderId) ||
+          (finalWcId && String(ev.rawPayload?.id || '') === finalWcId) ||
           (params.webhookEventIdInput && ev.id === params.webhookEventIdInput)
       )
+      .sort((a, b) => String(b.receivedAt || '').localeCompare(String(a.receivedAt || '')))
       .slice(0, 30);
   }
 
@@ -516,11 +526,12 @@ export async function POST(req: NextRequest) {
     const latestPayloadEvent = resolved.relatedEvents.find(
       (ev) => ev?.rawPayload && typeof ev.rawPayload === 'object' && ev.rawPayload.id
     );
-    let workingRaw =
+    const fallbackContext =
       latestPayloadEvent?.rawPayload ||
       mapOmsOrderToSyntheticWcRaw(resolved.existingOrder, resolved.webhookEventDoc);
+    let workingRaw = fallbackContext;
 
-    // Step 1: Fetch the latest WooCommerce order using its original WooCommerce order ID
+    // Step 1: Always fetch the authoritative WooCommerce order directly from REST API (/wp-json/wc/v3/orders/{id})
     let wooRestChecked = false;
     let wooRestError: string | undefined;
     if (!skipWooRestCheck && wooCreds.configured && resolved.wcOrderId) {
@@ -531,21 +542,99 @@ export async function POST(req: NextRequest) {
       });
       if (remoteRes.checked && remoteRes.order) {
         wooRestChecked = true;
-        workingRaw = {
-          ...workingRaw,
-          ...remoteRes.order,
-          shipping_lines:
-            Array.isArray(remoteRes.order.shipping_lines) &&
-            remoteRes.order.shipping_lines.length > 0
-              ? remoteRes.order.shipping_lines
-              : workingRaw?.shipping_lines,
-          line_items:
-            Array.isArray(remoteRes.order.line_items) && remoteRes.order.line_items.length > 0
-              ? remoteRes.order.line_items
-              : workingRaw?.line_items,
+        // Authoritative REST payload replaces stale payment/status/date_paid/transaction_id fields completely
+        workingRaw = mergeAuthoritativeWooOrder(remoteRes.order, fallbackContext);
+      } else {
+        wooRestError = remoteRes.error || 'WooCommerce REST API returned an invalid response.';
+      }
+    } else if (!skipWooRestCheck && !wooCreds.configured) {
+      wooRestError =
+        'WooCommerce REST API credentials are not configured (set WC_URL / WC_CONSUMER_KEY / WC_CONSUMER_SECRET or save them in Integrations Hub).';
+    }
+
+    const effectiveAllowOfflineTest =
+      process.env.NODE_ENV !== 'production' && skipWooRestCheck;
+
+    // Never trust stale local order.created / MongoDB PENDING_PAYMENT when Recheck cannot reach WooCommerce REST
+    if (action === 'recheck_payment' && !effectiveAllowOfflineTest) {
+      if (!wooCreds.configured) {
+        const blockedDiagnostics: WooPaymentDiagnostics = {
+          wcOrderId: resolved.wcOrderId || 'unknown',
+          paymentMethod: String(
+            fallbackContext?.payment_method || resolved.existingOrder?.paymentGateway || 'unknown'
+          ),
+          paymentMethodTitle:
+            fallbackContext?.payment_method_title || resolved.existingOrder?.paymentGatewayName,
+          wcStatus: String(
+            resolved.existingOrder?.wcStatus || fallbackContext?.status || 'unknown'
+          ),
+          datePaid: resolved.existingOrder?.datePaid || null,
+          dateModified: resolved.existingOrder?.wcDateModified || null,
+          transactionIdPresent: Boolean(resolved.existingOrder?.transactionId),
+          lastWooSyncAt: new Date().toISOString(),
+          wooRestChecked: false,
+          wooRestConfigured: false,
+          wooRestSource: wooCreds.source,
+          wooRestError,
+          deliveryMethod:
+            resolved.existingOrder?.shippingMethodTitle ||
+            resolved.existingOrder?.shippingMethod ||
+            'unknown',
+          deliveryClassification: resolved.existingOrder?.courierDecision || 'UNKNOWN',
+          finalOmsPaymentClassification: resolved.existingOrder?.paymentStatus || 'Pending',
+          blockedReason: wooRestError,
         };
-      } else if (remoteRes.error) {
-        wooRestError = remoteRes.error;
+        return NextResponse.json(
+          {
+            ok: false,
+            wooRestChecked: false,
+            wooRestConfigured: false,
+            wooRestError,
+            diagnostics: blockedDiagnostics,
+            error: wooRestError,
+          },
+          { status: 400 }
+        );
+      }
+
+      if (!wooRestChecked) {
+        const failedDiagnostics: WooPaymentDiagnostics = {
+          wcOrderId: resolved.wcOrderId || 'unknown',
+          paymentMethod: String(
+            fallbackContext?.payment_method || resolved.existingOrder?.paymentGateway || 'unknown'
+          ),
+          paymentMethodTitle:
+            fallbackContext?.payment_method_title || resolved.existingOrder?.paymentGatewayName,
+          wcStatus: String(
+            resolved.existingOrder?.wcStatus || fallbackContext?.status || 'unknown'
+          ),
+          datePaid: resolved.existingOrder?.datePaid || null,
+          dateModified: resolved.existingOrder?.wcDateModified || null,
+          transactionIdPresent: Boolean(resolved.existingOrder?.transactionId),
+          lastWooSyncAt: new Date().toISOString(),
+          wooRestChecked: false,
+          wooRestConfigured: true,
+          wooRestSource: wooCreds.source,
+          wooRestError,
+          deliveryMethod:
+            resolved.existingOrder?.shippingMethodTitle ||
+            resolved.existingOrder?.shippingMethod ||
+            'unknown',
+          deliveryClassification: resolved.existingOrder?.courierDecision || 'UNKNOWN',
+          finalOmsPaymentClassification: resolved.existingOrder?.paymentStatus || 'Pending',
+          blockedReason: wooRestError,
+        };
+        return NextResponse.json(
+          {
+            ok: false,
+            wooRestChecked: false,
+            wooRestConfigured: true,
+            wooRestError,
+            diagnostics: failedDiagnostics,
+            error: `Unable to fetch live WooCommerce order #${resolved.wcOrderId}: ${wooRestError}. Cached payment status was NOT trusted.`,
+          },
+          { status: 502 }
+        );
       }
     }
 
@@ -780,12 +869,57 @@ export async function POST(req: NextRequest) {
       resolved.existingOrder?.smsCampaignId;
 
     const nowIso = new Date().toISOString();
+    const diagnostics: WooPaymentDiagnostics = {
+      wcOrderId: resolved.wcOrderId,
+      paymentMethod: String(effectiveRaw?.payment_method || paymentGateway || 'unknown'),
+      paymentMethodTitle: paymentGatewayName,
+      wcStatus: eligibility.paymentTruth.wcStatus,
+      datePaid: eligibility.paymentTruth.datePaid,
+      dateModified: eligibility.paymentTruth.dateModified,
+      transactionIdPresent: Boolean(
+        eligibility.paymentTruth.transactionId || resolved.existingOrder?.transactionId
+      ),
+      lastWooSyncAt: nowIso,
+      wooRestChecked,
+      wooRestConfigured: wooCreds.configured,
+      wooRestSource: wooCreds.source,
+      wooRestError,
+      deliveryMethod: eligibility.shippingMethodTitle || eligibility.shippingMethod || 'unmapped',
+      deliveryClassification: eligibility.deliveryClassification,
+      finalOmsPaymentClassification: eligibility.paymentTruth.paymentStatusLabel,
+      blockedReason: eligibility.paymentTruth.shouldBookCourier
+        ? undefined
+        : eligibility.paymentTruth.reason,
+    };
+
+    // Guard move_to_rebooking_queue if an unbooked/unpaid order could not reach configured WooCommerce REST API
+    if (
+      action === 'move_to_rebooking_queue' &&
+      !effectiveAllowOfflineTest &&
+      !existingTracking &&
+      wooCreds.configured &&
+      !wooRestChecked
+    ) {
+      return NextResponse.json(
+        {
+          ok: false,
+          wooRestChecked: false,
+          wooRestConfigured: true,
+          wooRestError,
+          diagnostics,
+          error: `Unable to verify latest payment status for WooCommerce order #${resolved.wcOrderId}: ${wooRestError}.`,
+        },
+        { status: 502 }
+      );
+    }
+
     const baseOrderFields: Order = {
       ...(resolved.existingOrder || {}),
       id: resolved.stableOrderId,
       invoiceNumber: resolved.invoiceNumber,
       wcOrderId: resolved.wcOrderId,
       wcStatus: eligibility.paymentTruth.wcStatus,
+      wcDateModified: eligibility.paymentTruth.dateModified,
       refundedTotal: eligibility.paymentTruth.refundedTotal,
       channel: 'woocommerce',
       channelName: 'WooCommerce Store',
@@ -820,6 +954,7 @@ export async function POST(req: NextRequest) {
       waybillBookingRef: resolved.bookingRef,
       lastWooRestCheckAt: nowIso,
       lastWooRestVerified: wooRestChecked,
+      paymentDiagnostics: diagnostics,
       rebookingCheckedAt: nowIso,
       createdAt:
         resolved.existingOrder?.createdAt ||
@@ -837,6 +972,22 @@ export async function POST(req: NextRequest) {
       eventUnsetKeys?: string[];
     }) => {
       const db = mongoConn?.db;
+      const store = getServerStore();
+      store.webhookEvents.forEach((ev) => {
+        if (
+          (params.updatedOrder.invoiceNumber &&
+            ev.invoiceNumber === params.updatedOrder.invoiceNumber) ||
+          (params.updatedOrder.id && ev.orderId === params.updatedOrder.id)
+        ) {
+          Object.assign(ev, params.eventPatch);
+          if (Array.isArray(params.eventUnsetKeys)) {
+            for (const key of params.eventUnsetKeys) {
+              delete (ev as any)[key];
+            }
+          }
+        }
+      });
+
       if (db) {
         await db.collection('orders').updateOne(
           { $or: [{ id: params.updatedOrder.id }, { invoiceNumber: params.updatedOrder.invoiceNumber }] },
@@ -856,16 +1007,25 @@ export async function POST(req: NextRequest) {
             { upsert: true }
           );
         }
-        if (params.updatedOrder.invoiceNumber) {
+        if (params.updatedOrder.invoiceNumber || resolved.wcOrderId) {
+          const evtOrFilter: any[] = [
+            ...(params.updatedOrder.invoiceNumber
+              ? [{ invoiceNumber: params.updatedOrder.invoiceNumber }]
+              : []),
+            { orderId: params.updatedOrder.id },
+            ...(resolved.wcOrderId
+              ? [
+                  { 'rawPayload.id': resolved.wcOrderId },
+                  ...(Number.isFinite(Number(resolved.wcOrderId))
+                    ? [{ 'rawPayload.id': Number(resolved.wcOrderId) }]
+                    : []),
+                ]
+              : []),
+          ];
           await db
             .collection('webhook_events')
             .updateMany(
-              {
-                $or: [
-                  { invoiceNumber: params.updatedOrder.invoiceNumber },
-                  { orderId: params.updatedOrder.id },
-                ],
-              },
+              { $or: evtOrFilter },
               buildSafeMongoUpdate(params.eventPatch, params.eventUnsetKeys || [])
             )
             .catch(() => {});
@@ -991,6 +1151,7 @@ export async function POST(req: NextRequest) {
         smsStatus: existingSmsStatus,
         wooRestChecked,
         wooRestError,
+        diagnostics,
         message: reasonMsg,
         order: linkedOrder,
         waybill: linkedWaybill,
@@ -1036,7 +1197,9 @@ export async function POST(req: NextRequest) {
           rebookingStatus: 'EXCLUDED_NOT_REQUIRED',
           rebookingReason: reasonMsg,
           reconciledAt: nowIso,
+          ...(wooRestChecked ? { rawPayload: effectiveRaw } : {}),
         },
+        eventUnsetKeys: ['errorMessage', 'waybillError'],
       });
 
       return NextResponse.json({
@@ -1047,6 +1210,7 @@ export async function POST(req: NextRequest) {
         smsStatus: existingSmsStatus,
         wooRestChecked,
         wooRestError,
+        diagnostics,
         message: reasonMsg,
         order: excludedOrder,
       });
@@ -1069,6 +1233,7 @@ export async function POST(req: NextRequest) {
       await persistOrderAndEvents({
         updatedOrder: pendingOrder,
         eventPatch: {
+          status: 'skipped',
           orderId: pendingOrder.id,
           orderStatus: pendingOrder.status,
           resolvedOrderStatus: pendingOrder.status,
@@ -1076,6 +1241,8 @@ export async function POST(req: NextRequest) {
           courierDecision: 'UNPAID_SKIPPED',
           shippingMethod: eligibility.shippingMethod,
           shippingMethodTitle: eligibility.shippingMethodTitle,
+          skipReason: eligibility.paymentTruth.reason,
+          courierSkipReason: eligibility.paymentTruth.reason,
           rebookingStatus: 'BLOCKED_PENDING_PAYMENT',
           rebookingReason: reasonMsg,
         },
@@ -1090,6 +1257,7 @@ export async function POST(req: NextRequest) {
         smsStatus: existingSmsStatus,
         wooRestChecked,
         wooRestError,
+        diagnostics,
         message: reasonMsg,
         order: pendingOrder,
       });
@@ -1112,6 +1280,7 @@ export async function POST(req: NextRequest) {
       await persistOrderAndEvents({
         updatedOrder: reviewOrder,
         eventPatch: {
+          status: 'processing',
           orderId: reviewOrder.id,
           orderStatus: reviewOrder.status,
           resolvedOrderStatus: reviewOrder.status,
@@ -1121,7 +1290,9 @@ export async function POST(req: NextRequest) {
           shippingMethodTitle: eligibility.shippingMethodTitle,
           rebookingStatus: 'MANUAL_REVIEW',
           rebookingReason: reasonMsg,
+          reconciledAt: nowIso,
         },
+        eventUnsetKeys: ['skipReason', 'courierSkipReason', 'errorMessage'],
       });
 
       return NextResponse.json({
@@ -1132,6 +1303,7 @@ export async function POST(req: NextRequest) {
         smsStatus: existingSmsStatus,
         wooRestChecked,
         wooRestError,
+        diagnostics,
         message: reasonMsg,
         order: reviewOrder,
       });
@@ -1156,6 +1328,7 @@ export async function POST(req: NextRequest) {
         updatedOrder: queuedOrder,
         unsetOrderKeys: ['courierSkipReason'],
         eventPatch: {
+          status: 'success',
           orderId: queuedOrder.id,
           orderStatus: queuedOrder.status,
           resolvedOrderStatus: queuedOrder.status,
@@ -1166,8 +1339,9 @@ export async function POST(req: NextRequest) {
           rebookingStatus: 'READY_FOR_REBOOKING',
           rebookingReason: reasonMsg,
           reconciledAt: nowIso,
+          ...(wooRestChecked ? { rawPayload: effectiveRaw } : {}),
         },
-        eventUnsetKeys: ['skipReason', 'courierSkipReason'],
+        eventUnsetKeys: ['skipReason', 'courierSkipReason', 'errorMessage'],
       });
 
       return NextResponse.json({
@@ -1178,52 +1352,54 @@ export async function POST(req: NextRequest) {
         smsStatus: existingSmsStatus,
         wooRestChecked,
         wooRestError,
+        diagnostics,
         message: reasonMsg,
         order: queuedOrder,
       });
     }
 
-    // action === 'recheck_payment' for an eligible paid Courier Delivery order without waybill yet
-    const preservedStatus: Order['courierStatus'] =
-      resolved.existingOrder?.courierStatus === 'READY_FOR_REBOOKING'
-        ? 'READY_FOR_REBOOKING'
-        : resolved.existingOrder?.courierStatus === 'FAILED' ||
-          resolved.existingOrder?.courierStatus === 'INDETERMINATE_TIMEOUT'
+    // action === 'recheck_payment' for an eligible paid Courier Delivery order without waybill yet:
+    // Mark as READY_FOR_REBOOKING so it immediately enters / is allowed in the Rebooking Queue.
+    const nextCourierStatus: Order['courierStatus'] =
+      resolved.existingOrder?.courierStatus === 'FAILED' ||
+      resolved.existingOrder?.courierStatus === 'INDETERMINATE_TIMEOUT'
         ? resolved.existingOrder.courierStatus
-        : 'PENDING_RETRY';
+        : 'READY_FOR_REBOOKING';
 
     const recheckMsg = `WooCommerce payment confirmed (${eligibility.paymentTruth.paymentStatusLabel} · ${eligibility.paymentTruth.wcStatus}). Delivery: ${
       eligibility.shippingMethodTitle || eligibility.shippingMethod
-    }. No waybill yet — ready to move to Rebooking Queue.`;
+    }. Eligible for Rebooking Queue.`;
 
     const syncedEligibleOrder: Order = {
       ...baseOrderFields,
       courierDecision: 'COURIER_DELIVERY',
       courierDecisionReason: eligibility.reason,
-      courierStatus: preservedStatus,
+      courierStatus: nextCourierStatus,
       courierSkipReason: undefined,
       waybillGenerated: false,
-      rebookingStatus:
-        preservedStatus === 'READY_FOR_REBOOKING'
-          ? 'READY_FOR_REBOOKING'
-          : resolved.existingOrder?.rebookingStatus,
+      rebookingStatus: 'READY_FOR_REBOOKING',
       rebookingReason: recheckMsg,
+      rebookingRequestedAt: resolved.existingOrder?.rebookingRequestedAt || nowIso,
     };
 
     await persistOrderAndEvents({
       updatedOrder: syncedEligibleOrder,
       unsetOrderKeys: ['courierSkipReason'],
       eventPatch: {
+        status: 'success',
         orderId: syncedEligibleOrder.id,
         orderStatus: syncedEligibleOrder.status,
         resolvedOrderStatus: syncedEligibleOrder.status,
-        courierStatus: preservedStatus,
+        courierStatus: nextCourierStatus,
         courierDecision: 'COURIER_DELIVERY',
         shippingMethod: eligibility.shippingMethod,
         shippingMethodTitle: eligibility.shippingMethodTitle,
+        rebookingStatus: 'READY_FOR_REBOOKING',
         rebookingReason: recheckMsg,
+        reconciledAt: nowIso,
+        ...(wooRestChecked ? { rawPayload: effectiveRaw } : {}),
       },
-      eventUnsetKeys: ['skipReason', 'courierSkipReason'],
+      eventUnsetKeys: ['skipReason', 'courierSkipReason', 'errorMessage'],
     });
 
     return NextResponse.json({
@@ -1234,6 +1410,7 @@ export async function POST(req: NextRequest) {
       smsStatus: existingSmsStatus,
       wooRestChecked,
       wooRestError,
+      diagnostics,
       message: recheckMsg,
       order: syncedEligibleOrder,
     });
