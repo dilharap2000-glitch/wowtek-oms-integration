@@ -1,8 +1,8 @@
-// File: /app/applet/app/api/woocommerce/reconcile/route.ts
-import * as entry from '../../../../../../app/api/woocommerce/reconcile/route.js'
+// File: /app/applet/app/api/woocommerce/rebooking/route.ts
+import * as entry from '../../../../../../app/api/woocommerce/rebooking/route.js'
 import type { NextRequest } from 'next/server.js'
 
-type TEntry = typeof import('../../../../../../app/api/woocommerce/reconcile/route.js')
+type TEntry = typeof import('../../../../../../app/api/woocommerce/rebooking/route.js')
 
 // Check that the entry is a valid entry
 checkFields<Diff<{

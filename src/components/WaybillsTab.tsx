@@ -49,6 +49,7 @@ interface WaybillsTabProps {
   onDeleteWaybill?: (id: string) => void;
   onOrderStatusSync?: (rawOrder: any, nextStatus: OrderStatus) => void;
   onReconcileRefresh?: () => Promise<void> | void;
+  onOrderUpdated?: (order: Order, waybill?: TransExpressWaybill | null) => void;
   onRetryWaybill?: (
     order: Order,
     options?: { allowManualReviewBooking?: boolean }
@@ -83,6 +84,7 @@ export const WaybillsTab: React.FC<WaybillsTabProps> = ({
   onDeleteWaybill,
   onOrderStatusSync,
   onReconcileRefresh,
+  onOrderUpdated,
   onRetryWaybill,
   onResendTrackingSms,
 }) => {
@@ -168,6 +170,18 @@ export const WaybillsTab: React.FC<WaybillsTabProps> = ({
     (o) => o?.courierStatus === 'COURIER_NOT_REQUIRED'
   );
 
+  // Rebooking Queue (Orders moved from Audit Feed + failed/timeout orders awaiting waybill creation)
+  const rebookingQueueOrders = safeOrders.filter(
+    (o) =>
+      !o?.waybillGenerated &&
+      o?.courierStatus !== 'COURIER_NOT_REQUIRED' &&
+      o?.courierStatus !== 'PENDING_PAYMENT' &&
+      (o?.courierStatus === 'READY_FOR_REBOOKING' ||
+        o?.rebookingStatus === 'READY_FOR_REBOOKING' ||
+        o?.courierStatus === 'FAILED' ||
+        o?.courierStatus === 'INDETERMINATE_TIMEOUT')
+  );
+
   const courierApiErrorCount = failedCourierOrders.length;
 
   const findMatchedOrder = (wb: TransExpressWaybill): Order | undefined => {
@@ -211,6 +225,23 @@ export const WaybillsTab: React.FC<WaybillsTabProps> = ({
       (ord.waybillError || '').toLowerCase().includes(normalizedQuery)
     );
   });
+
+  const filteredRebookingQueueOrders = rebookingQueueOrders.filter((ord) => {
+    if (!normalizedQuery) return true;
+    return (
+      (ord.invoiceNumber || '').toLowerCase().includes(normalizedQuery) ||
+      String(ord.wcOrderId || '').toLowerCase().includes(normalizedQuery) ||
+      (ord.customerName || '').toLowerCase().includes(normalizedQuery) ||
+      (ord.customerPhone || '').toLowerCase().includes(normalizedQuery) ||
+      (ord.shippingMethodTitle || ord.shippingMethod || '').toLowerCase().includes(normalizedQuery) ||
+      (ord.waybillError || ord.rebookingReason || '').toLowerCase().includes(normalizedQuery) ||
+      (ord.waybillNumber || ord.transExpressTrackingNumber || '').toLowerCase().includes(normalizedQuery)
+    );
+  });
+
+  const hasReadyForRebooking = rebookingQueueOrders.some(
+    (o) => o?.courierStatus === 'READY_FOR_REBOOKING' || o?.rebookingStatus === 'READY_FOR_REBOOKING'
+  );
 
   const handlePrintLabel = (wb: TransExpressWaybill) => {
     setSelectedWaybillForPrint(wb);
@@ -858,6 +889,7 @@ export const WaybillsTab: React.FC<WaybillsTabProps> = ({
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0 w-full md:w-auto">
           {[
             'all',
+            'Rebooking Queue',
             'Queued',
             'Manifested',
             'Dispatched',
@@ -872,12 +904,16 @@ export const WaybillsTab: React.FC<WaybillsTabProps> = ({
                 statusFilter === st
                   ? st === 'Failed'
                     ? 'bg-rose-600 text-white'
+                    : st === 'Rebooking Queue'
+                    ? 'bg-purple-600 text-white'
                     : 'bg-[var(--accent-primary)] text-white'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
               }`}
             >
               {st === 'all'
                 ? 'All Shipments'
+                : st === 'Rebooking Queue'
+                ? `Rebooking Queue (${rebookingQueueOrders.length})`
                 : st === 'Failed'
                 ? `Failed (${courierApiErrorCount})`
                 : st}
@@ -896,6 +932,152 @@ export const WaybillsTab: React.FC<WaybillsTabProps> = ({
           />
         </div>
       </div>
+
+      {/* Trans Express Rebooking Queue Section */}
+      {(statusFilter === 'Rebooking Queue' || hasReadyForRebooking) && (
+        <div className="rounded-xl border border-purple-200 dark:border-purple-800/60 bg-[var(--bg-surface)] overflow-hidden shadow-sm">
+          <div className="px-4 py-3 bg-purple-50/80 dark:bg-purple-950/30 border-b border-purple-200 dark:border-purple-800/50 flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2">
+              <Truck className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+              <span className="text-xs font-bold text-purple-800 dark:text-purple-200">
+                Trans Express Rebooking Queue ({filteredRebookingQueueOrders.length})
+              </span>
+            </div>
+            <span className="text-[10px] font-mono text-[var(--text-secondary)]">
+              Verified Paid / COD Courier Orders · Duplicate Guard &amp; Automatic SMSlenz Dispatch Active
+            </span>
+          </div>
+
+          {filteredRebookingQueueOrders.length === 0 ? (
+            <div className="p-6 text-center text-xs text-[var(--text-secondary)]">
+              No orders currently waiting in the Trans Express Rebooking Queue. Use the ⋯ menu in the Audit Feed to verify payment and move eligible WooCommerce orders here.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] text-[10px] uppercase font-mono">
+                    <th className="py-2.5 px-3">WooCommerce Order ID</th>
+                    <th className="py-2.5 px-3">Customer &amp; Phone</th>
+                    <th className="py-2.5 px-3 text-right">Order Amount</th>
+                    <th className="py-2.5 px-3">Payment Status</th>
+                    <th className="py-2.5 px-3">Shipping Method</th>
+                    <th className="py-2.5 px-3">Previous Booking Error</th>
+                    <th className="py-2.5 px-3">Rebooking Status</th>
+                    <th className="py-2.5 px-3">Existing Tracking No.</th>
+                    <th className="py-2.5 px-3 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)]">
+                  {filteredRebookingQueueOrders.map((ord) => {
+                    const existingTrk = ord.waybillNumber || ord.transExpressTrackingNumber;
+                    const eligibleToBook =
+                      !ord.waybillGenerated &&
+                      !existingTrk &&
+                      ord.courierStatus !== 'PENDING_PAYMENT' &&
+                      ord.courierStatus !== 'COURIER_NOT_REQUIRED';
+                    const rebookStatusLabel =
+                      ord.rebookingStatus || ord.courierStatus || 'READY_FOR_REBOOKING';
+                    return (
+                      <tr key={`rebook-${ord.id}`} className="hover:bg-[var(--bg-subtle)]/40">
+                        <td className="py-2.5 px-3 font-mono">
+                          <div className="font-bold text-[var(--text-primary)]">{ord.invoiceNumber}</div>
+                          {ord.wcOrderId && (
+                            <div className="text-[10px] text-[var(--text-secondary)]">
+                              WC #{ord.wcOrderId}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="font-medium text-[var(--text-primary)]">{ord.customerName}</div>
+                          <div className="font-mono text-[11px] text-[var(--text-secondary)]">
+                            {ord.customerPhone || 'No phone'}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono font-semibold tabular-nums">
+                          Rs. {Number(ord.grossTotal || 0).toLocaleString()}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono">
+                          <div>{ord.paymentStatus || (ord.isPaid ? 'Paid' : ord.paymentGatewayName)}</div>
+                          {ord.wcStatus && (
+                            <div className="text-[10px] text-[var(--text-secondary)]">
+                              WC: {ord.wcStatus}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="font-medium text-[var(--text-primary)]">
+                            {ord.shippingMethodTitle || ord.shippingMethod || 'Courier Delivery'}
+                          </div>
+                          {ord.city && (
+                            <div className="text-[10px] text-[var(--text-secondary)]">{ord.city}</div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 max-w-[200px]">
+                          {ord.waybillError ? (
+                            <span
+                              className="text-[11px] font-mono text-rose-600 dark:text-rose-400 break-words"
+                              title={ord.waybillError}
+                            >
+                              {ord.waybillError}
+                            </span>
+                          ) : (
+                            <span className="text-[var(--text-secondary)] font-mono">—</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                              rebookStatusLabel === 'READY_FOR_REBOOKING'
+                                ? 'bg-purple-100 text-purple-800 dark:bg-purple-500/20 dark:text-purple-300'
+                                : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
+                            }`}
+                          >
+                            {rebookStatusLabel}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 font-mono">
+                          {existingTrk ? (
+                            <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                              {existingTrk}
+                            </span>
+                          ) : (
+                            <span className="text-[var(--text-secondary)]">None</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            {onRetryWaybill && eligibleToBook && (
+                              <button
+                                type="button"
+                                onClick={() => handleRetryClick(ord)}
+                                disabled={retryingOrderId === ord.id}
+                                className="px-2.5 py-1.5 bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white rounded-lg text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                              >
+                                <Truck className="w-3.5 h-3.5" />
+                                <span>
+                                  {retryingOrderId === ord.id ? 'Creating...' : 'Create Waybill'}
+                                </span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setSelectedOrderForInvoice(ord)}
+                              className="px-2.5 py-1.5 bg-[var(--bg-subtle)] hover:bg-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-lg text-[11px] font-medium cursor-pointer"
+                            >
+                              View Order
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Failed Filter View (when Failed tab selected and orders have courier errors) */}
       {statusFilter === 'Failed' && filteredFailedOrders.length > 0 && (
@@ -1304,6 +1486,7 @@ export const WaybillsTab: React.FC<WaybillsTabProps> = ({
         onClearEvents={onClearWebhookEvents}
         onTriggerTestOrder={onTriggerTestOrder}
         onOrderStatusSync={onOrderStatusSync}
+        onOrderUpdated={onOrderUpdated}
         title="Live WooCommerce Webhook Events & Logistics Stream"
         subtitle="Real-time incoming & reconciled WooCommerce orders with automatic Trans Express Waybill booking and SMSlenz confirmations."
       />

@@ -4,11 +4,15 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Code,
+  Eye,
   FileText,
+  History,
   Loader2,
   MoreHorizontal,
   Printer,
+  RefreshCw,
   RotateCcw,
+  Truck,
   X,
 } from 'lucide-react';
 import { normalizeUberOrderStage } from '@/lib/orderFilters';
@@ -22,6 +26,10 @@ interface OrderActionCellProps {
   isUberOrder?: boolean;
   readyLabel?: string;
   onAction?: (orderId: string, action: OrderActionType, reason?: string) => Promise<unknown> | void;
+  onViewOrder?: () => void;
+  onRecheckWooPayment?: () => Promise<unknown> | void;
+  onMoveToRebookingQueue?: () => Promise<unknown> | void;
+  onViewBookingHistory?: () => void;
   onViewJson?: () => void;
   onPrintLabel?: () => void;
   onPrintInvoice?: () => void;
@@ -36,6 +44,10 @@ export function OrderActionCell({
   isUberOrder = false,
   readyLabel = 'Ready',
   onAction,
+  onViewOrder,
+  onRecheckWooPayment,
+  onMoveToRebookingQueue,
+  onViewBookingHistory,
   onViewJson,
   onPrintLabel,
   onPrintInvoice,
@@ -69,7 +81,12 @@ export function OrderActionCell({
   }, [menuOpen]);
 
   const canCancel = isUberOrder && Boolean(onAction) && (isPending || isProcessing || (!isDone && normalized === ''));
-  const hasDropdownItems = Boolean(onPrintLabel || onPrintInvoice || onViewJson || onReturnOrder || canCancel);
+  const hasWooMenu = Boolean(
+    onViewOrder || onRecheckWooPayment || onMoveToRebookingQueue || onViewBookingHistory
+  );
+  const hasDropdownItems = Boolean(
+    hasWooMenu || onPrintLabel || onPrintInvoice || onViewJson || onReturnOrder || canCancel
+  );
 
   return (
     <div ref={containerRef} className="relative flex items-center justify-end gap-2 touch-manipulation">
@@ -118,23 +135,102 @@ export function OrderActionCell({
       {hasDropdownItems && (
         <button
           type="button"
+          disabled={loading && !isUberOrder}
           onClick={(e) => {
             e.preventDefault();
             e.stopPropagation();
             setMenuOpen((prev) => !prev);
           }}
-          className="inline-flex items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 min-h-[34px] min-w-[34px] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition cursor-pointer touch-manipulation select-none"
+          className="inline-flex items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 min-h-[34px] min-w-[34px] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition cursor-pointer touch-manipulation select-none disabled:opacity-60"
           title="More actions"
           aria-expanded={menuOpen}
         >
-          <MoreHorizontal className="w-4 h-4" />
+          {loading && !isUberOrder ? (
+            <Loader2 className="w-4 h-4 animate-spin text-[var(--accent-primary)]" />
+          ) : (
+            <MoreHorizontal className="w-4 h-4" />
+          )}
         </button>
       )}
 
       {menuOpen && (
         <div
-          className="absolute right-0 top-10 z-50 w-44 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5 text-left shadow-xl"
+          className={`absolute right-0 top-10 z-50 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5 text-left shadow-xl ${
+            hasWooMenu ? 'w-56' : 'w-44'
+          }`}
         >
+          {onViewOrder && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setMenuOpen(false);
+                onViewOrder();
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer touch-manipulation"
+            >
+              <Eye className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+              <span>View Order</span>
+            </button>
+          )}
+
+          {onRecheckWooPayment && (
+            <button
+              type="button"
+              disabled={loading}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (loading) return;
+                setMenuOpen(false);
+                onRecheckWooPayment();
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer touch-manipulation disabled:opacity-50"
+            >
+              <RefreshCw className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+              <span>Recheck WooCommerce Payment</span>
+            </button>
+          )}
+
+          {onMoveToRebookingQueue && (
+            <button
+              type="button"
+              disabled={loading}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (loading) return;
+                setMenuOpen(false);
+                onMoveToRebookingQueue();
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-purple-700 dark:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-500/15 transition-colors cursor-pointer touch-manipulation disabled:opacity-50"
+            >
+              <Truck className="w-3.5 h-3.5 shrink-0" />
+              <span>Move to Rebooking Queue</span>
+            </button>
+          )}
+
+          {onViewBookingHistory && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setMenuOpen(false);
+                onViewBookingHistory();
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer touch-manipulation"
+            >
+              <History className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />
+              <span>View Booking History</span>
+            </button>
+          )}
+
+          {hasWooMenu && (onPrintLabel || onPrintInvoice || onViewJson || onReturnOrder || canCancel) && (
+            <div className="my-1 border-t border-[var(--border-subtle)]" />
+          )}
+
           {onPrintLabel && (
             <button
               type="button"

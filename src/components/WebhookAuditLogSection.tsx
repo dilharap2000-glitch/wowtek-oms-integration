@@ -22,9 +22,21 @@ import {
   Play,
   Zap,
   Key,
+  Eye,
+  History,
+  FileText,
+  Package,
+  Loader2,
 } from 'lucide-react';
-import { Order, OrderStatus, TransExpressWaybill, WebhookEvent } from '@/types';
+import {
+  Order,
+  OrderStatus,
+  TransExpressWaybill,
+  WebhookEvent,
+  WooBookingHistoryData,
+} from '@/types';
 import { OrderActionCell, type OrderActionType } from './OrderActionCell';
+import { A4WarrantyInvoiceModal } from './A4WarrantyInvoiceModal';
 import { getRawUberOrderStatus, isUberItem, isWooItem } from '@/lib/orderFilters';
 
 interface WebhookAuditLogSectionProps {
@@ -39,6 +51,7 @@ interface WebhookAuditLogSectionProps {
   compact?: boolean;
   onNavigateTab?: (tab: string) => void;
   onOrderStatusSync?: (rawOrder: any, nextStatus: OrderStatus) => void;
+  onOrderUpdated?: (order: Order, waybill?: TransExpressWaybill | null) => void;
 }
 
 const normalizeOrderKey = (val: unknown): string =>
@@ -86,6 +99,7 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
   compact = false,
   onNavigateTab,
   onOrderStatusSync,
+  onOrderUpdated,
 }) => {
   const [selectedEventForPayload, setSelectedEventForPayload] = useState<WebhookEvent | null>(null);
   const [liveEvents, setLiveEvents] = useState<WebhookEvent[]>(events || []);
@@ -98,6 +112,19 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
   const [orderActionFeedback, setOrderActionFeedback] = useState<{ message: string; isError: boolean } | null>(null);
   const [orderActionLoadingId, setOrderActionLoadingId] = useState<string | null>(null);
   const inFlightActionKeysRef = useRef<Set<string>>(new Set());
+  const [selectedWooOrderModal, setSelectedWooOrderModal] = useState<{
+    order: Order;
+    event: WebhookEvent;
+    history?: WooBookingHistoryData | null;
+    loadingHistory?: boolean;
+  } | null>(null);
+  const [selectedOrderForInvoice, setSelectedOrderForInvoice] = useState<Order | null>(null);
+  const [bookingHistoryModal, setBookingHistoryModal] = useState<{
+    title: string;
+    data: WooBookingHistoryData | null;
+    loading: boolean;
+    error?: string;
+  } | null>(null);
 
   const getEventTargetOrderId = (order: any): string => {
     const candidates = [
@@ -403,16 +430,24 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
       evt.resolvedOrderStatus === 'Cancelled' ||
       evt.resolvedOrderStatus === 'Returned';
 
+    const isQueuedForRebooking =
+      !effectiveTracking &&
+      (effectiveCourierStatus === 'READY_FOR_REBOOKING' ||
+        effectiveCourierStatus === 'PENDING_RETRY' ||
+        matchedOrder?.rebookingStatus === 'READY_FOR_REBOOKING' ||
+        evt.rebookingStatus === 'READY_FOR_REBOOKING');
+
     const effectiveSkipped =
       !effectiveTracking &&
       !isResolvedTerminal &&
+      !isQueuedForRebooking &&
       effectiveCourierStatus !== 'MANUAL_REVIEW' &&
       (evt.status === 'skipped' || effectiveCourierStatus === 'PENDING_PAYMENT');
 
     const effectiveSuccess =
       Boolean(effectiveTracking) ||
       isResolvedTerminal ||
-      (evt.status === 'success' && !effectiveSkipped);
+      (evt.status === 'success' && !effectiveSkipped && !isQueuedForRebooking);
 
     const isReconciled =
       Boolean(evt.reconciledAt) ||
@@ -428,10 +463,326 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
       effectiveSmsStatus,
       effectiveSmsCampaignId,
       isResolvedTerminal,
+      isQueuedForRebooking,
       effectiveSkipped,
       effectiveSuccess,
       isReconciled,
     };
+  };
+
+  const isActionableWooOrderEvent = (evt: WebhookEvent): boolean =>
+    Boolean(
+      isWooItem(evt) &&
+        (evt.invoiceNumber || evt.orderId || evt.rawPayload?.id || evt.rawPayload?.number)
+    );
+
+  const extractWooIdentifiers = (
+    evt: WebhookEvent,
+    eff: ReturnType<typeof resolveEffectiveEventState>
+  ) => {
+    const rawId = evt.rawPayload?.id || evt.rawPayload?.number;
+    const rawInv = eff.matchedOrder?.invoiceNumber || evt.invoiceNumber || '';
+    const wcOrderId = String(
+      eff.matchedOrder?.wcOrderId ||
+        rawId ||
+        rawInv.replace(/^#/, '').replace(/^WT-WC-/i, '').replace(/^ord-wc-/i, '')
+    )
+      .trim()
+      .split('-')[0];
+
+    return {
+      wcOrderId,
+      orderId: eff.matchedOrder?.id || evt.orderId || (wcOrderId ? `ord-wc-${wcOrderId}` : ''),
+      invoiceNumber: rawInv || (wcOrderId ? `WT-WC-${wcOrderId}` : ''),
+      webhookEventId: evt.id,
+    };
+  };
+
+  const synthesizeOrderFromEvent = (
+    evt: WebhookEvent,
+    eff: ReturnType<typeof resolveEffectiveEventState>
+  ): Order => {
+    if (eff.matchedOrder) {
+      return {
+        ...eff.matchedOrder,
+        waybillNumber: eff.effectiveTracking || eff.matchedOrder.waybillNumber,
+        transExpressTrackingNumber:
+          eff.effectiveTracking || eff.matchedOrder.transExpressTrackingNumber,
+        waybillGenerated: Boolean(eff.effectiveTracking || eff.matchedOrder.waybillGenerated),
+        smsStatus: eff.effectiveSmsStatus || eff.matchedOrder.smsStatus,
+        smsConfirmationSent: eff.effectiveSmsSent || eff.matchedOrder.smsConfirmationSent,
+        smsCampaignId: eff.effectiveSmsCampaignId || eff.matchedOrder.smsCampaignId,
+      };
+    }
+
+    const raw = evt.rawPayload || {};
+    const billing = raw.billing || {};
+    const shipping = raw.shipping || {};
+    const shippingLine = Array.isArray(raw.shipping_lines) ? raw.shipping_lines[0] : undefined;
+    const lineItems: any[] = Array.isArray(raw.line_items) ? raw.line_items : [];
+    const total = Number(raw.total ?? evt.amount ?? 0) || 0;
+    const wcId = String(raw.id || raw.number || evt.invoiceNumber || '')
+      .replace(/^WT-WC-/i, '')
+      .trim();
+
+    return {
+      id: evt.orderId || (wcId ? `ord-wc-${wcId}` : evt.id),
+      invoiceNumber: evt.invoiceNumber || (wcId ? `WT-WC-${wcId}` : evt.id),
+      wcOrderId: wcId || undefined,
+      wcStatus: raw.status || evt.orderStatus,
+      channel: 'woocommerce',
+      channelName: 'WooCommerce Store',
+      paymentGateway: String(raw.payment_method || 'card_online'),
+      paymentGatewayName: String(raw.payment_method_title || raw.payment_method || 'WooCommerce'),
+      customerName:
+        evt.customerName ||
+        `${shipping.first_name || billing.first_name || 'Online'} ${
+          shipping.last_name || billing.last_name || ''
+        }`.trim(),
+      customerPhone: evt.customerPhone || billing.phone || shipping.phone || '',
+      deliveryAddress:
+        shipping.address_1 || billing.address_1 || evt.shippingMethodTitle || 'Delivery Address',
+      city: shipping.city || billing.city || 'Colombo',
+      items:
+        lineItems.length > 0
+          ? lineItems.map((li, idx) => ({
+              sku: String(li?.sku || `WT-WC-${li?.id || idx + 1}`),
+              barcode: String(li?.sku || `WT-WC-${idx + 1}`),
+              name: String(li?.name || 'WooCommerce Product'),
+              quantity: Math.max(1, Number(li?.quantity) || 1),
+              unitPrice:
+                Number(li?.price) ||
+                (li?.total ? Number(li.total) / Math.max(1, Number(li?.quantity) || 1) : 0),
+              costPrice: 0,
+              isRegistered: false,
+            }))
+          : [
+              {
+                sku: 'WT-WC-ITEM',
+                barcode: '0000000000',
+                name: 'WooCommerce Order Item',
+                quantity: 1,
+                unitPrice: total,
+                costPrice: 0,
+                isRegistered: false,
+              },
+            ],
+      grossTotal: total,
+      platformFeePercent: 0,
+      platformFeeAmount: 0,
+      gatewayFeePercent: 0,
+      gatewayFeeAmount: 0,
+      courierFee: Number(raw.shipping_total || 0) || 0,
+      costOfGoods: 0,
+      netProfit: 0,
+      profitStatus: 'Pending / Inventory Not Found',
+      status:
+        evt.resolvedOrderStatus === 'Cancelled'
+          ? 'Cancelled'
+          : evt.resolvedOrderStatus === 'Returned'
+          ? 'Returned'
+          : eff.effectiveSkipped
+          ? 'Pending'
+          : 'Processing',
+      shippingMethod: evt.shippingMethod || shippingLine?.method_id,
+      shippingMethodTitle: evt.shippingMethodTitle || shippingLine?.method_title,
+      courierStatus: (eff.effectiveCourierStatus as Order['courierStatus']) || undefined,
+      courierDecision: evt.courierDecision as Order['courierDecision'],
+      waybillGenerated: Boolean(eff.effectiveTracking),
+      waybillNumber: eff.effectiveTracking,
+      transExpressTrackingNumber: eff.effectiveTracking,
+      waybillError: eff.effectiveWaybillError,
+      smsStatus: eff.effectiveSmsStatus,
+      smsConfirmationSent: eff.effectiveSmsSent,
+      smsCampaignId: eff.effectiveSmsCampaignId,
+      createdAt: raw.date_created || evt.receivedAt,
+      updatedAt: evt.receivedAt,
+    };
+  };
+
+  const handleViewWooOrder = async (evt: WebhookEvent) => {
+    const eff = resolveEffectiveEventState(evt);
+    const ids = extractWooIdentifiers(evt, eff);
+    const previewOrder = synthesizeOrderFromEvent(evt, eff);
+    setSelectedWooOrderModal({
+      order: previewOrder,
+      event: evt,
+      history: null,
+      loadingHistory: true,
+    });
+
+    try {
+      const res = await fetch('/api/woocommerce/rebooking', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'booking_history', ...ids }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.ok && data?.history) {
+        const hist = data.history as WooBookingHistoryData;
+        setSelectedWooOrderModal((curr) =>
+          curr && curr.event.id === evt.id
+            ? {
+                ...curr,
+                order: hist.order ? ({ ...curr.order, ...hist.order } as Order) : curr.order,
+                history: hist,
+                loadingHistory: false,
+              }
+            : curr
+        );
+      } else {
+        setSelectedWooOrderModal((curr) =>
+          curr && curr.event.id === evt.id ? { ...curr, loadingHistory: false } : curr
+        );
+      }
+    } catch {
+      setSelectedWooOrderModal((curr) =>
+        curr && curr.event.id === evt.id ? { ...curr, loadingHistory: false } : curr
+      );
+    }
+  };
+
+  const handleWooRebookingAction = async (
+    evt: WebhookEvent,
+    action: 'recheck_payment' | 'move_to_rebooking_queue'
+  ) => {
+    const eff = resolveEffectiveEventState(evt);
+    const ids = extractWooIdentifiers(evt, eff);
+    const lockId = getEventTargetOrderId(evt) || evt.id;
+
+    if (inFlightActionKeysRef.current.has(lockId)) return;
+    inFlightActionKeysRef.current.add(lockId);
+    setOrderActionLoadingId(lockId);
+
+    try {
+      const res = await fetch('/api/woocommerce/rebooking', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, ...ids }),
+      });
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok || !data?.ok) {
+        setOrderActionFeedback({
+          message: data?.error || 'Failed to verify WooCommerce order status.',
+          isError: true,
+        });
+        setTimeout(() => setOrderActionFeedback(null), 6000);
+        return;
+      }
+
+      if (data.order) {
+        const updatedOrder = data.order as Order;
+        setLiveEvents((prev) =>
+          (prev || []).map((item) => {
+            const matches =
+              item.id === evt.id ||
+              (updatedOrder.invoiceNumber && item.invoiceNumber === updatedOrder.invoiceNumber) ||
+              (updatedOrder.id && item.orderId === updatedOrder.id);
+            if (!matches) return item;
+            return {
+              ...item,
+              orderId: updatedOrder.id,
+              orderStatus: updatedOrder.wcStatus || updatedOrder.status,
+              resolvedOrderStatus: updatedOrder.status,
+              courierStatus: updatedOrder.courierStatus,
+              courierDecision: updatedOrder.courierDecision,
+              shippingMethod: updatedOrder.shippingMethod,
+              shippingMethodTitle: updatedOrder.shippingMethodTitle,
+              waybillNumber: updatedOrder.waybillNumber || item.waybillNumber,
+              waybillError: updatedOrder.waybillError,
+              smsSent: updatedOrder.smsConfirmationSent || item.smsSent,
+              smsStatus: updatedOrder.smsStatus || item.smsStatus,
+              smsCampaignId: updatedOrder.smsCampaignId || item.smsCampaignId,
+              rebookingStatus: updatedOrder.rebookingStatus,
+              rebookingReason: updatedOrder.rebookingReason,
+              status:
+                updatedOrder.waybillGenerated ||
+                updatedOrder.courierStatus === 'COURIER_NOT_REQUIRED' ||
+                updatedOrder.courierStatus === 'READY_FOR_REBOOKING'
+                  ? 'success'
+                  : item.status,
+              reconciledAt:
+                updatedOrder.courierStatus === 'READY_FOR_REBOOKING' ||
+                updatedOrder.courierStatus === 'BOOKED' ||
+                updatedOrder.courierStatus === 'COURIER_NOT_REQUIRED'
+                  ? new Date().toISOString()
+                  : item.reconciledAt,
+            };
+          })
+        );
+        onOrderUpdated?.(updatedOrder, data.waybill || null);
+      }
+
+      void onRefreshEvents?.();
+
+      const isBlockedWarning = Boolean(
+        data.blocked || (action === 'move_to_rebooking_queue' && data.outcome === 'PENDING_PAYMENT')
+      );
+
+      setOrderActionFeedback({
+        message:
+          data.message ||
+          (action === 'move_to_rebooking_queue'
+            ? 'Rebooking check completed.'
+            : 'WooCommerce payment status refreshed.'),
+        isError: isBlockedWarning,
+      });
+      setTimeout(() => setOrderActionFeedback(null), 6500);
+    } catch (err: any) {
+      setOrderActionFeedback({
+        message: err?.message || 'Failed to contact WooCommerce rebooking endpoint.',
+        isError: true,
+      });
+      setTimeout(() => setOrderActionFeedback(null), 6000);
+    } finally {
+      inFlightActionKeysRef.current.delete(lockId);
+      setOrderActionLoadingId((curr) => (curr === lockId ? null : curr));
+    }
+  };
+
+  const handleViewBookingHistory = async (evt: WebhookEvent) => {
+    const eff = resolveEffectiveEventState(evt);
+    const ids = extractWooIdentifiers(evt, eff);
+    setBookingHistoryModal({
+      title: ids.invoiceNumber || (ids.wcOrderId ? `WT-WC-${ids.wcOrderId}` : evt.id),
+      data: null,
+      loading: true,
+    });
+
+    try {
+      const res = await fetch('/api/woocommerce/rebooking', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'booking_history', ...ids }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        setBookingHistoryModal((curr) =>
+          curr
+            ? {
+                ...curr,
+                loading: false,
+                error: data?.error || 'Unable to load booking history.',
+              }
+            : null
+        );
+        return;
+      }
+      setBookingHistoryModal((curr) =>
+        curr ? { ...curr, loading: false, data: data.history as WooBookingHistoryData } : null
+      );
+    } catch (err: any) {
+      setBookingHistoryModal((curr) =>
+        curr
+          ? {
+              ...curr,
+              loading: false,
+              error: err?.message || 'Network error loading booking history.',
+            }
+          : null
+      );
+    }
   };
 
   const filteredEvents = safeEvents.filter((e) => {
@@ -439,6 +790,7 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
     const eff = resolveEffectiveEventState(e);
     if (filterStatus === 'all') return true;
     if (filterStatus === 'processing' || filterStatus === 'success') return eff.effectiveSuccess;
+    if (filterStatus === 'rebooking') return eff.isQueuedForRebooking;
     if (filterStatus === 'skipped') return eff.effectiveSkipped;
     if (filterStatus === 'failed') return e.status === 'failed' || Boolean(eff.effectiveWaybillError);
     return true;
@@ -446,6 +798,7 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
 
   const skippedCount = safeEvents.filter((e) => e && resolveEffectiveEventState(e).effectiveSkipped).length;
   const processedCount = safeEvents.filter((e) => e && resolveEffectiveEventState(e).effectiveSuccess).length;
+  const rebookingCount = safeEvents.filter((e) => e && resolveEffectiveEventState(e).isQueuedForRebooking).length;
 
   return (
     <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden shadow-sm">
@@ -576,6 +929,19 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
           <AlertTriangle className="w-3 h-3" />
           <span>Skipped / Pending Payment ({skippedCount})</span>
         </button>
+        {rebookingCount > 0 && (
+          <button
+            onClick={() => setFilterStatus('rebooking')}
+            className={`px-3 py-1 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
+              filterStatus === 'rebooking'
+                ? 'bg-purple-600 text-white shadow-sm'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
+            }`}
+          >
+            <Truck className="w-3 h-3" />
+            <span>Rebooking Queue ({rebookingCount})</span>
+          </button>
+        )}
       </div>
 
       {/* Mobile Card List (Phone UI) */}
@@ -587,19 +953,27 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
         ) : (
           (filteredEvents || []).slice(0, compact ? 6 : 25).map((evt) => {
             const targetId = getEventTargetOrderId(evt);
+            const rowLoadKey = targetId || evt.id;
             const isUber = isUberItem(evt);
+            const isActionableWoo = isActionableWooOrderEvent(evt);
+            const eff = resolveEffectiveEventState(evt);
             const uberStatus =
               getRawUberOrderStatus(evt) || (isUber ? 'PENDING_ACCEPTANCE' : '');
             return (
               <div key={`mob-${evt.id}`} className="p-3.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex items-center gap-1.5 flex-wrap">
                     <span className="font-mono font-bold text-xs text-[var(--text-primary)]">
                       {evt.invoiceNumber || evt.id}
                     </span>
-                    <span className="ml-2 text-[10px] font-mono text-[var(--text-secondary)]">
+                    <span className="text-[10px] font-mono text-[var(--text-secondary)]">
                       {evt.source}
                     </span>
+                    {eff.effectiveCourierStatus === 'READY_FOR_REBOOKING' && !eff.effectiveTracking && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold font-mono bg-purple-100 text-purple-800 dark:bg-purple-500/20 dark:text-purple-300">
+                        Ready for Rebooking
+                      </span>
+                    )}
                   </div>
                   <span className="font-mono font-bold text-xs text-emerald-700 dark:text-emerald-400">
                     {evt.amount !== undefined ? `Rs. ${evt.amount.toLocaleString()}` : '-'}
@@ -610,9 +984,9 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
                     {evt.customerName || 'Listener Ping / System Handshake'}
                   </div>
                   <OrderActionCell
-                    orderId={targetId || evt.id}
+                    orderId={rowLoadKey}
                     status={uberStatus}
-                    loading={Boolean(targetId && orderActionLoadingId === targetId)}
+                    loading={Boolean(rowLoadKey && orderActionLoadingId === rowLoadKey)}
                     isUberOrder={isUber}
                     onAction={(_, actionType: OrderActionType, reason) =>
                       handleOrderAction(
@@ -620,6 +994,20 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
                         evt as any,
                         reason
                       )
+                    }
+                    onViewOrder={isActionableWoo ? () => handleViewWooOrder(evt) : undefined}
+                    onRecheckWooPayment={
+                      isActionableWoo
+                        ? () => handleWooRebookingAction(evt, 'recheck_payment')
+                        : undefined
+                    }
+                    onMoveToRebookingQueue={
+                      isActionableWoo
+                        ? () => handleWooRebookingAction(evt, 'move_to_rebooking_queue')
+                        : undefined
+                    }
+                    onViewBookingHistory={
+                      isActionableWoo ? () => handleViewBookingHistory(evt) : undefined
                     }
                     onViewJson={() => setSelectedEventForPayload(evt)}
                   />
@@ -743,6 +1131,16 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
                             <AlertTriangle className="w-3 h-3" />
                             Skipped (Pending Payment)
                           </span>
+                        ) : eff.effectiveCourierStatus === 'READY_FOR_REBOOKING' && !eff.effectiveTracking ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold font-mono bg-purple-100 text-purple-800 dark:bg-purple-500/20 dark:text-purple-300">
+                            <Truck className="w-3 h-3" />
+                            Ready for Rebooking
+                          </span>
+                        ) : eff.effectiveCourierStatus === 'PENDING_RETRY' && !eff.effectiveTracking ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold font-mono bg-blue-100 text-blue-800 dark:bg-blue-500/20 dark:text-blue-300">
+                            <CheckCircle2 className="w-3 h-3" />
+                            Payment Verified · Eligible
+                          </span>
                         ) : eff.effectiveCourierStatus === 'MANUAL_REVIEW' && !eff.effectiveTracking ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold font-mono bg-[var(--badge-pending-bg)] text-[var(--badge-pending-text)]">
                             <AlertTriangle className="w-3 h-3" />
@@ -837,6 +1235,24 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
                           </span>
                           <span className="text-[9px] text-[var(--text-secondary)] mt-0.5 font-mono">Unmapped Shipping</span>
                         </div>
+                      ) : eff.effectiveCourierStatus === 'READY_FOR_REBOOKING' ? (
+                        <div className="inline-flex flex-col items-center">
+                          <span className="px-2 py-0.5 rounded bg-purple-100 text-purple-800 dark:bg-purple-500/20 dark:text-purple-300 font-mono text-[10px] font-semibold">
+                            In Rebooking Queue
+                          </span>
+                          <span className="text-[9px] text-[var(--text-secondary)] mt-0.5 font-mono">
+                            Awaiting Waybill
+                          </span>
+                        </div>
+                      ) : eff.effectiveCourierStatus === 'PENDING_RETRY' ? (
+                        <div className="inline-flex flex-col items-center">
+                          <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 dark:bg-blue-500/20 dark:text-blue-300 font-mono text-[10px]">
+                            No Waybill Yet
+                          </span>
+                          <span className="text-[9px] text-[var(--text-secondary)] mt-0.5 font-mono">
+                            Eligible for Queue
+                          </span>
+                        </div>
                       ) : isSkipped ? (
                         <div className="inline-flex flex-col items-center">
                           <span className="px-2 py-0.5 rounded bg-[var(--badge-pending-bg)] text-[var(--badge-pending-text)] font-mono text-[10px]">
@@ -890,14 +1306,16 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
                     <td className="py-3 px-4 text-right">
                       {(() => {
                         const targetId = getEventTargetOrderId(item);
+                        const rowLoadKey = targetId || evt.id;
                         const isUber = isUberItem(item);
+                        const isActionableWoo = isActionableWooOrderEvent(item);
                         const uberStatus =
                           getRawUberOrderStatus(item) || (isUber ? 'PENDING_ACCEPTANCE' : '');
                         return (
                           <OrderActionCell
-                            orderId={targetId || evt.id}
+                            orderId={rowLoadKey}
                             status={uberStatus}
-                            loading={Boolean(targetId && orderActionLoadingId === targetId)}
+                            loading={Boolean(rowLoadKey && orderActionLoadingId === rowLoadKey)}
                             isUberOrder={isUber}
                             onAction={(_, actionType: OrderActionType, reason) =>
                               handleOrderAction(
@@ -905,6 +1323,22 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
                                 item as any,
                                 reason
                               )
+                            }
+                            onViewOrder={
+                              isActionableWoo ? () => handleViewWooOrder(evt) : undefined
+                            }
+                            onRecheckWooPayment={
+                              isActionableWoo
+                                ? () => handleWooRebookingAction(evt, 'recheck_payment')
+                                : undefined
+                            }
+                            onMoveToRebookingQueue={
+                              isActionableWoo
+                                ? () => handleWooRebookingAction(evt, 'move_to_rebooking_queue')
+                                : undefined
+                            }
+                            onViewBookingHistory={
+                              isActionableWoo ? () => handleViewBookingHistory(evt) : undefined
                             }
                             onViewJson={() => setSelectedEventForPayload(evt)}
                           />
@@ -998,19 +1432,434 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
         </div>
       )}
 
+      {/* WooCommerce View Order Modal */}
+      {selectedWooOrderModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 dark:bg-black/80 backdrop-blur-sm">
+          <div className="w-full max-w-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[88vh]">
+            <div className="p-4 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Eye className="w-4 h-4 text-[var(--accent-primary)]" />
+                <div>
+                  <h4 className="text-sm font-bold text-[var(--text-primary)]">
+                    WooCommerce Order: {selectedWooOrderModal.order.invoiceNumber}
+                  </h4>
+                  <p className="text-[11px] font-mono text-[var(--text-secondary)]">
+                    {selectedWooOrderModal.order.wcOrderId
+                      ? `WC #${selectedWooOrderModal.order.wcOrderId}`
+                      : selectedWooOrderModal.order.id}{' '}
+                    · {selectedWooOrderModal.order.paymentGatewayName}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedWooOrderModal(null)}
+                className="p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded-lg hover:bg-[var(--bg-surface)]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 overflow-y-auto space-y-4 text-xs flex-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="p-3 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)] space-y-1">
+                  <div className="text-[10px] font-mono uppercase text-[var(--text-secondary)]">
+                    Customer &amp; Delivery
+                  </div>
+                  <div className="font-bold text-[var(--text-primary)]">
+                    {selectedWooOrderModal.order.customerName}
+                  </div>
+                  <div className="font-mono text-[var(--text-secondary)]">
+                    {selectedWooOrderModal.order.customerPhone || 'No Phone'}
+                  </div>
+                  <div className="text-[var(--text-secondary)]">
+                    {selectedWooOrderModal.order.deliveryAddress}, {selectedWooOrderModal.order.city}
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)] space-y-1">
+                  <div className="text-[10px] font-mono uppercase text-[var(--text-secondary)]">
+                    Payment &amp; Shipping Method
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[var(--text-secondary)]">Order Total:</span>
+                    <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                      Rs. {Number(selectedWooOrderModal.order.grossTotal || 0).toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[var(--text-secondary)]">Payment Status:</span>
+                    <span className="font-mono font-semibold text-[var(--text-primary)]">
+                      {selectedWooOrderModal.order.paymentStatus || selectedWooOrderModal.order.status}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[var(--text-secondary)]">Shipping:</span>
+                    <span className="font-mono text-[var(--text-primary)]">
+                      {selectedWooOrderModal.order.shippingMethodTitle ||
+                        selectedWooOrderModal.order.shippingMethod ||
+                        'Unknown'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[var(--text-secondary)]">Courier Status:</span>
+                    <span className="font-mono font-semibold text-purple-600 dark:text-purple-400">
+                      {selectedWooOrderModal.order.courierStatus || 'UNBOOKED'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {(selectedWooOrderModal.order.waybillNumber ||
+                selectedWooOrderModal.order.rebookingReason ||
+                selectedWooOrderModal.order.waybillError) && (
+                <div className="p-3 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] space-y-1.5">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <span className="font-semibold text-[var(--text-primary)]">
+                      Trans Express &amp; SMSlenz Status
+                    </span>
+                    {selectedWooOrderModal.order.waybillNumber && (
+                      <span className="px-2 py-0.5 rounded bg-[var(--badge-ready-bg)] text-[var(--badge-ready-text)] font-mono font-semibold">
+                        Waybill: {selectedWooOrderModal.order.waybillNumber}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] font-mono text-[var(--text-secondary)]">
+                    SMS Status:{' '}
+                    {selectedWooOrderModal.order.smsConfirmationSent
+                      ? `SENT${
+                          selectedWooOrderModal.order.smsCampaignId
+                            ? ` (#${selectedWooOrderModal.order.smsCampaignId})`
+                            : ''
+                        }`
+                      : selectedWooOrderModal.order.smsStatus || 'Pending'}
+                  </div>
+                  {selectedWooOrderModal.order.waybillError && !selectedWooOrderModal.order.waybillNumber && (
+                    <div className="text-[11px] font-mono text-rose-600 dark:text-rose-400">
+                      Error: {selectedWooOrderModal.order.waybillError}
+                    </div>
+                  )}
+                  {selectedWooOrderModal.order.rebookingReason && (
+                    <div className="text-[11px] text-[var(--text-secondary)]">
+                      {selectedWooOrderModal.order.rebookingReason}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="rounded-xl border border-[var(--border-subtle)] overflow-hidden">
+                <div className="px-3 py-2 bg-[var(--bg-subtle)] border-b border-[var(--border-subtle)] font-semibold flex items-center gap-1.5">
+                  <Package className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                  <span>Line Items ({(selectedWooOrderModal.order.items || []).length})</span>
+                </div>
+                <div className="divide-y divide-[var(--border-subtle)]">
+                  {(selectedWooOrderModal.order.items || []).map((item, idx) => (
+                    <div
+                      key={`${item.sku}-${idx}`}
+                      className="px-3 py-2 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-medium text-[var(--text-primary)] truncate">
+                          {item.quantity}x {item.name}
+                        </div>
+                        <div className="text-[10px] font-mono text-[var(--text-secondary)]">
+                          SKU: {item.sku}
+                        </div>
+                      </div>
+                      <div className="font-mono font-semibold text-[var(--text-primary)] shrink-0">
+                        Rs. {(Number(item.unitPrice || 0) * Number(item.quantity || 1)).toLocaleString()}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="p-3.5 border-t border-[var(--border-subtle)] bg-[var(--bg-subtle)] flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedOrderForInvoice(selectedWooOrderModal.order);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--border-subtle)] border border-[var(--border-subtle)] text-xs font-medium flex items-center gap-1.5"
+                >
+                  <FileText className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                  <span>Open A4 Invoice</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const ev = selectedWooOrderModal.event;
+                    setSelectedWooOrderModal(null);
+                    void handleWooRebookingAction(ev, 'move_to_rebooking_queue');
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <Truck className="w-3.5 h-3.5" />
+                  <span>Move to Rebooking Queue</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedWooOrderModal(null)}
+                className="px-3.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-semibold"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* WooCommerce Booking History Modal */}
+      {bookingHistoryModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 dark:bg-black/80 backdrop-blur-sm">
+          <div className="w-full max-w-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[88vh]">
+            <div className="p-4 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <History className="w-4 h-4 text-[var(--accent-primary)]" />
+                <div>
+                  <h4 className="text-sm font-bold text-[var(--text-primary)]">
+                    Booking History — {bookingHistoryModal.title}
+                  </h4>
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    Audit trail across WooCommerce payment verification, Trans Express waybills, and SMSlenz delivery
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBookingHistoryModal(null)}
+                className="p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded-lg hover:bg-[var(--bg-surface)]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 overflow-y-auto space-y-4 text-xs flex-1">
+              {bookingHistoryModal.loading ? (
+                <div className="py-12 flex flex-col items-center justify-center gap-2 text-[var(--text-secondary)]">
+                  <Loader2 className="w-6 h-6 animate-spin text-[var(--accent-primary)]" />
+                  <span>Loading WooCommerce, Trans Express &amp; SMSlenz history...</span>
+                </div>
+              ) : bookingHistoryModal.error ? (
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-700/60 text-rose-700 dark:text-rose-300">
+                  {bookingHistoryModal.error}
+                </div>
+              ) : bookingHistoryModal.data ? (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="p-3 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)] space-y-1 font-mono text-[11px]">
+                      <div className="text-[10px] uppercase text-[var(--text-secondary)]">
+                        Order &amp; Payment Verification
+                      </div>
+                      <div>
+                        WC ID:{' '}
+                        <strong>
+                          {bookingHistoryModal.data.wcOrderId
+                            ? `#${bookingHistoryModal.data.wcOrderId}`
+                            : 'N/A'}
+                        </strong>
+                      </div>
+                      <div>
+                        WC Status:{' '}
+                        <strong>
+                          {bookingHistoryModal.data.order?.wcStatus ||
+                            bookingHistoryModal.data.order?.status ||
+                            'Not synced'}
+                        </strong>
+                      </div>
+                      <div>
+                        Shipping:{' '}
+                        <strong>
+                          {bookingHistoryModal.data.order?.shippingMethodTitle ||
+                            bookingHistoryModal.data.order?.shippingMethod ||
+                            'Unknown'}
+                        </strong>
+                      </div>
+                      <div>
+                        Courier Status:{' '}
+                        <strong className="text-purple-600 dark:text-purple-400">
+                          {bookingHistoryModal.data.order?.courierStatus || 'UNBOOKED'}
+                        </strong>
+                      </div>
+                      <div>
+                        Attempts: <strong>{bookingHistoryModal.data.order?.waybillAttempts || 0}</strong>
+                      </div>
+                      {bookingHistoryModal.data.order?.rebookingStatus && (
+                        <div>
+                          Rebooking State: <strong>{bookingHistoryModal.data.order.rebookingStatus}</strong>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)] space-y-1 font-mono text-[11px]">
+                      <div className="text-[10px] uppercase text-[var(--text-secondary)]">
+                        Trans Express Waybill
+                      </div>
+                      {bookingHistoryModal.data.waybill ? (
+                        <>
+                          <div>
+                            Tracking:{' '}
+                            <strong className="text-emerald-600 dark:text-emerald-400">
+                              {bookingHistoryModal.data.waybill.trackingNumber}
+                            </strong>
+                          </div>
+                          <div>
+                            Status: <strong>{bookingHistoryModal.data.waybill.status}</strong>
+                          </div>
+                          <div>
+                            Booked: <span>{bookingHistoryModal.data.waybill.bookingDate}</span>
+                          </div>
+                          <div>
+                            COD: Rs.{' '}
+                            {Number(bookingHistoryModal.data.waybill.codAmount || 0).toLocaleString()}
+                          </div>
+                        </>
+                      ) : (
+                        <div className="text-[var(--text-secondary)]">
+                          No active Trans Express waybill recorded.
+                        </div>
+                      )}
+                      {bookingHistoryModal.data.order?.waybillError && (
+                        <div className="text-rose-600 dark:text-rose-400 break-words">
+                          Last Error: {bookingHistoryModal.data.order.waybillError}
+                        </div>
+                      )}
+                      {bookingHistoryModal.data.order?.rebookingReason && (
+                        <div className="text-[var(--text-secondary)] font-sans">
+                          {bookingHistoryModal.data.order.rebookingReason}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* SMSlenz Notifications */}
+                  <div className="rounded-xl border border-[var(--border-subtle)] overflow-hidden">
+                    <div className="px-3 py-2 bg-[var(--bg-subtle)] border-b border-[var(--border-subtle)] font-semibold flex items-center gap-1.5">
+                      <MessageSquare className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                      <span>
+                        SMSlenz Tracking Notifications ({bookingHistoryModal.data.smsNotifications.length})
+                      </span>
+                    </div>
+                    {bookingHistoryModal.data.smsNotifications.length === 0 ? (
+                      <div className="p-3 text-[var(--text-secondary)]">
+                        No SMSlenz tracking notification attempts recorded for this order.
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-[var(--border-subtle)]">
+                        {bookingHistoryModal.data.smsNotifications.map((sms, idx) => (
+                          <div
+                            key={`${sms.id}-${idx}`}
+                            className="p-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]"
+                          >
+                            <div>
+                              <span
+                                className={`px-1.5 py-0.5 rounded font-semibold ${
+                                  sms.status === 'SENT'
+                                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'
+                                    : 'bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-300'
+                                }`}
+                              >
+                                {sms.status}
+                              </span>{' '}
+                              <span>→ {sms.recipient || 'No phone'}</span>
+                              {sms.campaignId && <span> · Campaign #{sms.campaignId}</span>}
+                              {sms.errorMessage && (
+                                <span className="text-rose-600 dark:text-rose-400">
+                                  {' '}
+                                  · {sms.errorMessage}
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[10px] text-[var(--text-secondary)]">
+                              {sms.sentAt || sms.lastAttemptAt
+                                ? new Date(sms.sentAt || sms.lastAttemptAt || '').toLocaleString()
+                                : ''}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Webhook Audit Events */}
+                  <div className="rounded-xl border border-[var(--border-subtle)] overflow-hidden">
+                    <div className="px-3 py-2 bg-[var(--bg-subtle)] border-b border-[var(--border-subtle)] font-semibold">
+                      Webhook &amp; Recovery Timeline ({bookingHistoryModal.data.events.length})
+                    </div>
+                    {bookingHistoryModal.data.events.length === 0 ? (
+                      <div className="p-3 text-[var(--text-secondary)]">
+                        No webhook audit records found for this order.
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-[var(--border-subtle)]">
+                        {bookingHistoryModal.data.events.map((ev) => (
+                          <div key={ev.id} className="p-2.5 space-y-1 text-[11px]">
+                            <div className="flex items-center justify-between gap-2 font-mono">
+                              <span className="font-semibold text-[var(--text-primary)]">
+                                {ev.event} · {ev.courierStatus || ev.status}
+                              </span>
+                              <span className="text-[10px] text-[var(--text-secondary)]">
+                                {ev.receivedAt ? new Date(ev.receivedAt).toLocaleString() : ''}
+                              </span>
+                            </div>
+                            {ev.waybillNumber && (
+                              <div className="font-mono text-emerald-600 dark:text-emerald-400">
+                                Waybill: {ev.waybillNumber}
+                              </div>
+                            )}
+                            {ev.waybillError && (
+                              <div className="font-mono text-rose-600 dark:text-rose-400">
+                                Error: {ev.waybillError}
+                              </div>
+                            )}
+                            {ev.skipReason && (
+                              <div className="text-[var(--text-secondary)]">{ev.skipReason}</div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </>
+              ) : null}
+            </div>
+
+            <div className="p-3 border-t border-[var(--border-subtle)] bg-[var(--bg-subtle)] flex justify-end">
+              <button
+                type="button"
+                onClick={() => setBookingHistoryModal(null)}
+                className="px-4 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] rounded-lg text-xs font-semibold"
+              >
+                Close History
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {selectedOrderForInvoice && (
+        <A4WarrantyInvoiceModal
+          order={selectedOrderForInvoice}
+          onClose={() => setSelectedOrderForInvoice(null)}
+        />
+      )}
+
       {/* Action Feedback Toast */}
       {orderActionFeedback && (
         <div
-          className={`fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-xl text-xs font-semibold shadow-2xl flex items-center gap-2 border ${
+          className={`fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-xl text-xs font-semibold shadow-2xl flex items-center gap-2 border max-w-md ${
             orderActionFeedback.isError
               ? 'bg-rose-50 text-rose-800 border-rose-300 dark:bg-rose-950 dark:text-rose-200 dark:border-rose-700/60'
               : 'bg-[var(--badge-ready-bg)] text-[var(--badge-ready-text)] border-[var(--border-subtle)]'
           }`}
         >
           {orderActionFeedback.isError ? (
-            <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+            <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
           ) : (
-            <Check className="w-4 h-4" />
+            <Check className="w-4 h-4 shrink-0" />
           )}
           <span>{orderActionFeedback.message}</span>
         </div>

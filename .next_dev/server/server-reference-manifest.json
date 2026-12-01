@@ -1,5 +1,22 @@
 {
-  "node": {},
+  "node": {
+    "90d7898f77231646ae3ac70bbbe280201e0bcaba": {
+      "workers": {
+        "app/page": "(action-browser)/./node_modules/next/dist/build/webpack/loaders/next-flight-action-entry-loader.js?actions=%5B%5B%22%2Fapp%2Fapplet%2Fapp%2Factions%2Fubereats.ts%22%2C%5B%22acceptUberEatsOrderAction%22%2C%22markUberEatsOrderReadyAction%22%5D%5D%5D&__client_imported__=true!"
+      },
+      "layer": {
+        "app/page": "action-browser"
+      }
+    },
+    "c92d222a4be43f61cf7a505dba2555249283da67": {
+      "workers": {
+        "app/page": "(action-browser)/./node_modules/next/dist/build/webpack/loaders/next-flight-action-entry-loader.js?actions=%5B%5B%22%2Fapp%2Fapplet%2Fapp%2Factions%2Fubereats.ts%22%2C%5B%22acceptUberEatsOrderAction%22%2C%22markUberEatsOrderReadyAction%22%5D%5D%5D&__client_imported__=true!"
+      },
+      "layer": {
+        "app/page": "action-browser"
+      }
+    }
+  },
   "edge": {},
-  "encryptionKey": "Vj5e7CgCGrJUonJjl9dKAJMHI+ysJxLN/inGWvkpXhg="
+  "encryptionKey": "4tV1LeYCTPuSnyji6zUgpTwnocN2q5UyMcrViINNt0g="
 }

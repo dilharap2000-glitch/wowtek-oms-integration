@@ -167,6 +167,7 @@ async function resolveHistoricalSkippedWebhookEvents(params: {
         delete ev.skipReason;
         delete ev.courierSkipReason;
         delete ev.errorMessage;
+        delete ev.waybillError;
       }
     }
   });
@@ -604,11 +605,35 @@ export async function processWooOrderWithCourier(
     };
   }
 
-  // 2. Check for previously unparsed Trans Express tracking numbers (e.g. WT-WC-9803 with "waybill_id":"BG714451" inside waybillError)
-  const unparsedRecoveredTracking =
+  // 2. Check for previously unparsed Trans Express tracking numbers (e.g. WT-WC-9803 with "waybill_id":"BG714451" inside waybillError or webhook_events)
+  let unparsedRecoveredTracking =
     !existingWaybill && !(existingOrder?.waybillGenerated && existingOrder?.waybillNumber)
       ? extractUnparsedTransExpressTracking(existingOrder)
       : null;
+
+  if (
+    !unparsedRecoveredTracking &&
+    !existingWaybill &&
+    !(existingOrder?.waybillGenerated && existingOrder?.waybillNumber) &&
+    mongoConn
+  ) {
+    const recentEvts = await mongoConn.db
+      .collection('webhook_events')
+      .find({
+        $or: [{ invoiceNumber }, { orderId: stableOrderId }],
+      })
+      .sort({ receivedAt: -1 })
+      .limit(10)
+      .toArray()
+      .catch(() => []);
+    for (const ev of recentEvts) {
+      const candidate = extractUnparsedTransExpressTracking(ev);
+      if (candidate) {
+        unparsedRecoveredTracking = candidate;
+        break;
+      }
+    }
+  }
 
   if (unparsedRecoveredTracking) {
     const recoveredWaybillId =
@@ -871,6 +896,7 @@ export async function processWooOrderWithCourier(
       transExpressTrackingNumber: preservedTracking,
       waybillError: undefined,
       courierStatus: 'BOOKED',
+      rebookingStatus: existingOrder?.rebookingStatus ? 'ALREADY_BOOKED' : undefined,
       courierSkipReason: undefined,
       waybillBookingRef: bookingRef,
       createdAt: existingOrder?.createdAt || effectiveRaw?.date_created || receivedAt,
@@ -1547,6 +1573,22 @@ export async function processWooOrderWithCourier(
       transExpressTrackingNumber: realWaybill?.trackingNumber,
       waybillError: realWaybill ? undefined : teResult.errorMessage,
       courierStatus: nextCourierStatus,
+      rebookingStatus:
+        isManualRetry ||
+        existingOrder?.courierStatus === 'READY_FOR_REBOOKING' ||
+        existingOrder?.rebookingStatus === 'READY_FOR_REBOOKING'
+          ? realWaybill
+            ? 'REBOOKED'
+            : 'FAILED'
+          : existingOrder?.rebookingStatus,
+      rebookingReason:
+        isManualRetry ||
+        existingOrder?.courierStatus === 'READY_FOR_REBOOKING' ||
+        existingOrder?.rebookingStatus === 'READY_FOR_REBOOKING'
+          ? realWaybill
+            ? `Waybill ${realWaybill.trackingNumber} booked via Rebooking Queue.`
+            : teResult.errorMessage
+          : existingOrder?.rebookingReason,
       courierSkipReason: undefined,
       waybillAttempts: attemptNumber,
       waybillLastAttemptAt: receivedAt,

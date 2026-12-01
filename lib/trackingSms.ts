@@ -437,13 +437,13 @@ export async function sendTransExpressTrackingSms(
         customerPhone: phoneCheck.formattedPhone,
         message,
         retryCount,
-        campaignId: outcome.campaignId,
-        sentAt: outcome.sentAt,
-        errorMessage: outcome.errorMessage,
-        providerResponse: outcome.providerResponse,
         lastAttemptAt: finishedAt,
         updatedAt: finishedAt,
       };
+      if (outcome.campaignId) notifFields.campaignId = outcome.campaignId;
+      if (outcome.sentAt) notifFields.sentAt = outcome.sentAt;
+      if (outcome.errorMessage) notifFields.errorMessage = outcome.errorMessage;
+      if (outcome.providerResponse) notifFields.providerResponse = outcome.providerResponse;
 
       const memPrev = memMap.get(notificationKey);
       memMap.set(notificationKey, {

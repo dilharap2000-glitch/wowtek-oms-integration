@@ -981,6 +981,33 @@ export default function WowtekProApp() {
     }
   };
 
+  const handleWooOrderRebookingUpdated = (
+    updatedOrder: Order,
+    linkedWaybill?: TransExpressWaybill | null
+  ) => {
+    if (updatedOrder) {
+      setOrders((prev) => [
+        updatedOrder,
+        ...prev.filter(
+          (o) =>
+            o.id !== updatedOrder.id &&
+            o.invoiceNumber !== updatedOrder.invoiceNumber &&
+            (!updatedOrder.wcOrderId || String(o.wcOrderId || '') !== String(updatedOrder.wcOrderId))
+        ),
+      ]);
+    }
+    if (linkedWaybill) {
+      setWaybills((prev) => [
+        linkedWaybill,
+        ...prev.filter(
+          (w) =>
+            w.id !== linkedWaybill.id && w.trackingNumber !== linkedWaybill.trackingNumber
+        ),
+      ]);
+    }
+    void syncServerData(true);
+  };
+
   const handleRefreshWebhookEvents = async () => {
     try {
       const liveRes = await fetch('/api/sync/live', { cache: 'no-store' });
@@ -1373,6 +1400,7 @@ export default function WowtekProApp() {
                 onOrderStatusSync={handleSyncOrderStatus}
                 onAcceptUberEatsOrder={handleAcceptUberEatsOrder}
                 onRefreshLiveSync={() => syncServerData(true)}
+                onOrderUpdated={handleWooOrderRebookingUpdated}
               />
             )}
 
@@ -1438,6 +1466,7 @@ export default function WowtekProApp() {
                 onDeleteWaybill={handleDeleteWaybill}
                 onOrderStatusSync={handleSyncOrderStatus}
                 onReconcileRefresh={() => syncServerData(true)}
+                onOrderUpdated={handleWooOrderRebookingUpdated}
                 onRetryWaybill={handleRetryWaybill}
                 onResendTrackingSms={handleResendTrackingSms}
               />

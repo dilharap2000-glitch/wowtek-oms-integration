@@ -69,6 +69,7 @@ interface DashboardTabProps {
     message?: string;
   }>;
   onRefreshLiveSync?: () => Promise<void> | void;
+  onOrderUpdated?: (order: Order, waybill?: TransExpressWaybill | null) => void;
 }
 
 export const DashboardTab: React.FC<DashboardTabProps> = ({
@@ -88,6 +89,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   onOrderStatusSync,
   onAcceptUberEatsOrder,
   onRefreshLiveSync,
+  onOrderUpdated,
 }) => {
   const [selectedOrderForInvoice, setSelectedOrderForInvoice] = React.useState<Order | null>(null);
   const [selectedOrderForThermalPrint, setSelectedOrderForThermalPrint] = React.useState<Order | null>(null);
@@ -1633,6 +1635,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         subtitle="Authoritative WooCommerce order verification active. Auto-executes Trans Express waybills and SMSlenz confirmations for eligible courier shipments."
         onNavigateTab={onNavigateTab}
         onOrderStatusSync={onOrderStatusSync}
+        onOrderUpdated={onOrderUpdated}
       />
 
       {/* A4 Warranty Invoice Modal */}

@@ -137,6 +137,7 @@ export interface Order {
   shippingInstanceId?: string;
   courierStatus?:
     | 'BOOKED'
+    | 'READY_FOR_REBOOKING'
     | 'FAILED'
     | 'COURIER_NOT_REQUIRED'
     | 'MANUAL_REVIEW'
@@ -158,6 +159,19 @@ export interface Order {
   waybillBookingRef?: string;
   waybillLastRequestRef?: string;
   transExpressResponse?: any;
+  rebookingStatus?:
+    | 'READY_FOR_REBOOKING'
+    | 'REBOOKED'
+    | 'ALREADY_BOOKED'
+    | 'BLOCKED_PENDING_PAYMENT'
+    | 'EXCLUDED_NOT_REQUIRED'
+    | 'MANUAL_REVIEW'
+    | 'FAILED';
+  rebookingReason?: string;
+  rebookingRequestedAt?: string;
+  rebookingCheckedAt?: string;
+  lastWooRestCheckAt?: string;
+  lastWooRestVerified?: boolean;
   wcStatus?: string;
   refundedTotal?: number;
   inventoryDeducted?: boolean;
@@ -539,6 +553,44 @@ export interface WebhookEvent {
   errorMessage?: string;
   resolvedOrderStatus?: string;
   reconciledAt?: string;
+  rebookingStatus?: string;
+  rebookingReason?: string;
+}
+
+export interface WooBookingHistoryData {
+  wcOrderId: string;
+  invoiceNumber: string;
+  order: Partial<Order> | null;
+  waybill: Partial<TransExpressWaybill> | null;
+  smsNotifications: Array<{
+    id: string;
+    status: string;
+    recipient: string;
+    campaignId?: string;
+    sentAt?: string;
+    lastAttemptAt?: string;
+    retryCount: number;
+    errorMessage?: string;
+  }>;
+  events: Array<{
+    id: string;
+    source: string;
+    event: string;
+    status: string;
+    orderStatus?: string;
+    courierStatus?: string;
+    courierDecision?: string;
+    shippingMethod?: string;
+    shippingMethodTitle?: string;
+    waybillNumber?: string;
+    waybillError?: string;
+    skipReason?: string;
+    smsSent?: boolean;
+    smsStatus?: string;
+    smsCampaignId?: string;
+    receivedAt: string;
+    reconciledAt?: string;
+  }>;
 }
 
 export type WooReconcileDecision =

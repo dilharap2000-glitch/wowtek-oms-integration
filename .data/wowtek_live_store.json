@@ -1,6 +1,270 @@
 {
   "orders": [
     {
+      "id": "ord-wc-990104",
+      "invoiceNumber": "WT-WC-990104",
+      "wcOrderId": "990104",
+      "wcStatus": "processing",
+      "channel": "woocommerce",
+      "channelName": "WooCommerce Store",
+      "paymentGateway": "payhere",
+      "paymentGatewayName": "PayHere Online Gateway",
+      "customerName": "Nimal Perera 990104",
+      "customerPhone": "+94771234567",
+      "deliveryAddress": "No 42 Galle Road",
+      "city": "Colombo",
+      "items": [
+        {
+          "sku": "WT-MOUSE-MX3S",
+          "barcode": "4792038100289",
+          "name": "Gaming Mouse Wireless",
+          "quantity": 1,
+          "unitPrice": 18500,
+          "costPrice": 0,
+          "isRegistered": false
+        }
+      ],
+      "grossTotal": 18500,
+      "platformFeePercent": 0,
+      "platformFeeAmount": 0,
+      "gatewayFeePercent": 3,
+      "gatewayFeeAmount": 555,
+      "courierFee": 350,
+      "costOfGoods": 28000,
+      "netProfit": -10405,
+      "profitStatus": "Calculated",
+      "status": "Processing",
+      "isPaid": true,
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Trans Express Courier Delivery",
+      "courierStatus": "BOOKED",
+      "waybillGenerated": true,
+      "createdAt": "2026-12-01T08:22:35.630Z",
+      "updatedAt": "2026-12-01T08:22:36.496Z",
+      "_id": "6b0e83cb30011d93858ba977",
+      "refundedTotal": 0,
+      "hasUnregisteredItems": false,
+      "unregisteredItemsCount": 0,
+      "datePaid": "2026-12-01T08:22:35.630Z",
+      "paymentStatus": "Paid",
+      "shippingInstanceId": "1",
+      "courierCodAmount": 0,
+      "waybillBookingRef": "WT-TE-WC-990104",
+      "lastWooRestCheckAt": "2026-12-01T08:22:36.283Z",
+      "lastWooRestVerified": true,
+      "rebookingCheckedAt": "2026-12-01T08:22:36.283Z",
+      "courierDecision": "COURIER_DELIVERY",
+      "courierDecisionReason": "Courier Delivery matched by shipping method ID 'flat_rate' (Trans Express Courier Delivery)",
+      "waybillNumber": "BG990104",
+      "waybillId": "BG990104",
+      "transExpressTrackingNumber": "BG990104",
+      "smsConfirmationSent": false,
+      "smsStatus": "PENDING",
+      "rebookingStatus": "ALREADY_BOOKED",
+      "rebookingReason": "Existing waybill BG990104 linked cleanly (duplicate booking prevented). Tracking SMS status: PENDING."
+    },
+    {
+      "id": "ord-wc-990103",
+      "invoiceNumber": "WT-WC-990103",
+      "wcOrderId": "990103",
+      "wcStatus": "processing",
+      "refundedTotal": 0,
+      "channel": "woocommerce",
+      "channelName": "WooCommerce Store",
+      "paymentGateway": "payhere",
+      "paymentGatewayName": "PayHere Online Gateway",
+      "customerName": "Nimal Perera 990103",
+      "customerPhone": "+94771234567",
+      "deliveryAddress": "No 42 Galle Road",
+      "city": "Colombo",
+      "items": [
+        {
+          "sku": "WT-MOUSE-MX3S",
+          "barcode": "4792038100289",
+          "name": "Gaming Mouse Wireless",
+          "quantity": 1,
+          "unitPrice": 18500,
+          "costPrice": 0,
+          "isRegistered": false
+        }
+      ],
+      "grossTotal": 18500,
+      "platformFeePercent": 0,
+      "platformFeeAmount": 0,
+      "gatewayFeePercent": 3,
+      "gatewayFeeAmount": 555,
+      "courierFee": 0,
+      "costOfGoods": 28000,
+      "netProfit": -10055,
+      "profitStatus": "Calculated",
+      "hasUnregisteredItems": false,
+      "unregisteredItemsCount": 0,
+      "status": "Processing",
+      "isPaid": true,
+      "datePaid": "2026-12-01T08:22:33.526Z",
+      "paymentStatus": "Paid",
+      "shippingMethod": "local_pickup",
+      "shippingMethodTitle": "Store Pickup — Colombo Showroom",
+      "shippingInstanceId": "1",
+      "courierDecision": "STORE_PICKUP",
+      "courierDecisionReason": "Store Pickup matched by shipping method ID 'local_pickup' (Store Pickup — Colombo Showroom) – Courier Not Required",
+      "courierCodAmount": 0,
+      "waybillGenerated": false,
+      "courierStatus": "COURIER_NOT_REQUIRED",
+      "courierSkipReason": "Store Pickup matched by shipping method ID 'local_pickup' (Store Pickup — Colombo Showroom) – Courier Not Required",
+      "waybillBookingRef": "WT-TE-WC-990103",
+      "smsConfirmationSent": false,
+      "createdAt": "2026-12-01T08:22:33.526Z",
+      "updatedAt": "2026-12-01T08:22:35.453Z",
+      "notes": "Live WooCommerce Order #990103. Store Pickup matched by shipping method ID 'local_pickup' (Store Pickup — Colombo Showroom) – Courier Not Required.",
+      "_id": "6b0e83ca30011d93858ba976",
+      "lastWooRestCheckAt": "2026-12-01T08:22:35.157Z",
+      "lastWooRestVerified": true,
+      "rebookingCheckedAt": "2026-12-01T08:22:35.157Z",
+      "rebookingStatus": "EXCLUDED_NOT_REQUIRED",
+      "rebookingReason": "Store Pickup matched by shipping method ID 'local_pickup' (Store Pickup — Colombo Showroom) – Courier Not Required"
+    },
+    {
+      "id": "ord-wc-990102",
+      "invoiceNumber": "WT-WC-990102",
+      "wcOrderId": "990102",
+      "wcStatus": "pending",
+      "refundedTotal": 0,
+      "channel": "woocommerce",
+      "channelName": "WooCommerce Store",
+      "paymentGateway": "payhere",
+      "paymentGatewayName": "PayHere Online Gateway",
+      "customerName": "Nimal Perera 990102",
+      "customerPhone": "+94771234567",
+      "deliveryAddress": "No 42 Galle Road",
+      "city": "Colombo",
+      "items": [
+        {
+          "sku": "WT-MOUSE-MX3S",
+          "barcode": "4792038100289",
+          "name": "Gaming Mouse Wireless",
+          "quantity": 1,
+          "unitPrice": 18500,
+          "costPrice": 0,
+          "isRegistered": false
+        }
+      ],
+      "grossTotal": 18500,
+      "platformFeePercent": 0,
+      "platformFeeAmount": 0,
+      "gatewayFeePercent": 3,
+      "gatewayFeeAmount": 555,
+      "courierFee": 0,
+      "costOfGoods": 28000,
+      "netProfit": 0,
+      "profitStatus": "Pending / Inventory Not Found",
+      "hasUnregisteredItems": true,
+      "unregisteredItemsCount": 1,
+      "status": "Pending",
+      "isPaid": false,
+      "datePaid": null,
+      "paymentStatus": "Pending",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Trans Express Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "UNPAID_SKIPPED",
+      "courierDecisionReason": "Order status is pending payment in WooCommerce.",
+      "courierCodAmount": 0,
+      "waybillGenerated": false,
+      "courierStatus": "PENDING_PAYMENT",
+      "courierSkipReason": "Order status is pending payment in WooCommerce.",
+      "waybillBookingRef": "WT-TE-WC-990102",
+      "createdAt": "2026-12-01T08:22:30.926Z",
+      "updatedAt": "2026-12-01T08:22:33.499Z",
+      "notes": "Live WooCommerce Order #990102 (WC: pending). Order status is pending payment in WooCommerce.",
+      "_id": "6b0e83c730011d93858ba973",
+      "lastWooRestCheckAt": "2026-12-01T08:22:32.289Z",
+      "lastWooRestVerified": true,
+      "rebookingCheckedAt": "2026-12-01T08:22:32.289Z",
+      "rebookingStatus": "BLOCKED_PENDING_PAYMENT",
+      "rebookingReason": "Order status is pending payment in WooCommerce. Order remains in PENDING_PAYMENT and cannot be booked until payment completes in WooCommerce."
+    },
+    {
+      "id": "ord-wc-990101",
+      "invoiceNumber": "WT-WC-990101",
+      "wcOrderId": "990101",
+      "wcStatus": "processing",
+      "refundedTotal": 0,
+      "channel": "woocommerce",
+      "channelName": "WooCommerce Store",
+      "paymentGateway": "payhere",
+      "paymentGatewayName": "PayHere Online Gateway",
+      "customerName": "Nimal Perera 990101",
+      "customerPhone": "+94771234567",
+      "deliveryAddress": "No 42 Galle Road",
+      "city": "Colombo",
+      "items": [
+        {
+          "sku": "WT-MOUSE-MX3S",
+          "barcode": "4792038100289",
+          "name": "Gaming Mouse Wireless",
+          "quantity": 1,
+          "unitPrice": 18500,
+          "costPrice": 0,
+          "isRegistered": false
+        }
+      ],
+      "grossTotal": 18500,
+      "platformFeePercent": 0,
+      "platformFeeAmount": 0,
+      "gatewayFeePercent": 3,
+      "gatewayFeeAmount": 555,
+      "courierFee": 350,
+      "costOfGoods": 28000,
+      "netProfit": -10405,
+      "profitStatus": "Calculated",
+      "hasUnregisteredItems": false,
+      "unregisteredItemsCount": 0,
+      "status": "Processing",
+      "isPaid": true,
+      "datePaid": "2026-12-01T08:22:24.862Z",
+      "paymentStatus": "Paid",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Trans Express Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "COURIER_DELIVERY",
+      "courierDecisionReason": "Courier Delivery matched by shipping method ID 'flat_rate' (Trans Express Courier Delivery)",
+      "courierCodAmount": 0,
+      "waybillGenerated": true,
+      "waybillNumber": "TE9901101",
+      "waybillId": "wb-990101",
+      "transExpressTrackingNumber": "TE9901101",
+      "courierStatus": "BOOKED",
+      "waybillBookingRef": "WT-TE-WC-990101",
+      "createdAt": "2026-12-01T08:22:24.308Z",
+      "updatedAt": "2026-12-01T08:22:30.914Z",
+      "notes": "Live WooCommerce Order #990101. Event: waybill.manual_retry. Rebooking Queue Execution. [Trans Express Waybill: TE9901101]",
+      "_id": "6b0e83c030011d93858ba967",
+      "lastWooRestCheckAt": "2026-12-01T08:22:30.095Z",
+      "lastWooRestVerified": true,
+      "rebookingCheckedAt": "2026-12-01T08:22:30.095Z",
+      "rebookingStatus": "ALREADY_BOOKED",
+      "rebookingReason": "Linked existing waybill TE9901101 (duplicate booking prevented).",
+      "rebookingRequestedAt": "2026-12-01T08:22:26.742Z",
+      "waybillAttempts": 1,
+      "waybillLastAttemptAt": "2026-12-01T08:22:27.771Z",
+      "waybillLastRequestRef": "WT-TE-WC-990101 | http://127.0.0.1:58067/trans-express-upload | src:env",
+      "transExpressResponse": {
+        "success": true,
+        "waybill_no": "TE9901101",
+        "id": "wb-990101",
+        "message": "Waybill created successfully"
+      },
+      "inventoryDeducted": true,
+      "smsConfirmationSent": true,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "smsRetryCount": 0,
+      "smsNotificationKey": "990101::wb-990101::TRANS_EXPRESS_TRACKING",
+      "smsCampaignId": "CMP-9001",
+      "smsSentAt": "2026-12-01T08:22:28.708Z"
+    },
+    {
       "id": "ord-wc-990015",
       "invoiceNumber": "WT-WC-990015",
       "wcOrderId": "990015",
@@ -2166,6 +2430,70 @@
   ],
   "waybills": [
     {
+      "id": "BG990104",
+      "orderId": "ord-wc-990104",
+      "wcOrderId": "990104",
+      "bookingRef": "WT-TE-WC-990104",
+      "trackingNumber": "BG990104",
+      "recipientName": "Nimal Perera 990104",
+      "recipientPhone": "0771234567",
+      "destination": "No 42 Galle Road, Colombo",
+      "district": "Colombo",
+      "cityId": 864,
+      "codAmount": 0,
+      "weightKg": 0.5,
+      "status": "Queued",
+      "bookingDate": "01/12/2026 08:22 AM",
+      "courierNotes": "Linked Trans Express Waybill (BG990104). Order #990104.",
+      "labelPrinted": false,
+      "attemptCount": 1,
+      "smsStatus": "PENDING",
+      "smsRecipient": "+94771234567",
+      "labelSource": "internal_dispatch_document",
+      "itemsManifest": [
+        {
+          "sku": "WT-MOUSE-MX3S",
+          "name": "Gaming Mouse Wireless",
+          "quantity": 1,
+          "unitPrice": 18500
+        }
+      ]
+    },
+    {
+      "id": "wb-990101",
+      "orderId": "ord-wc-990101",
+      "wcOrderId": "990101",
+      "bookingRef": "WT-TE-WC-990101",
+      "trackingNumber": "TE9901101",
+      "recipientName": "Nimal Perera 990101",
+      "recipientPhone": "0771234567",
+      "destination": "No 42 Galle Road, Colombo",
+      "district": "Colombo",
+      "cityId": 864,
+      "codAmount": 0,
+      "weightKg": 0.5,
+      "status": "Queued",
+      "bookingDate": "01/12/2026 08:22 AM",
+      "courierNotes": "Live Trans Express Barcode Waybill (TE9901101). WooCommerce Order #990101. PayHere Online Gateway (Prepaid gateway (payhere) — COD amount set to Rs. 0)",
+      "labelPrinted": false,
+      "attemptCount": 1,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "labelSource": "internal_dispatch_document",
+      "itemsManifest": [
+        {
+          "sku": "WT-MOUSE-MX3S",
+          "name": "Gaming Mouse Wireless",
+          "quantity": 1,
+          "unitPrice": 18500
+        }
+      ],
+      "smsRetryCount": 0,
+      "smsNotificationKey": "990101::wb-990101::TRANS_EXPRESS_TRACKING",
+      "smsCampaignId": "CMP-9001",
+      "smsSentAt": "2026-12-01T08:22:28.708Z"
+    },
+    {
       "id": "TESTREC777",
       "orderId": "ord-wc-990015",
       "wcOrderId": "990015",
@@ -2589,6 +2917,354 @@
     }
   ],
   "webhookEvents": [
+    {
+      "id": "evt-excl-1796113354066-557",
+      "source": "woocommerce",
+      "event": "order.updated",
+      "orderId": "ord-wc-990103",
+      "invoiceNumber": "WT-WC-990103",
+      "customerName": "Nimal Perera 990103",
+      "customerPhone": "+94771234567",
+      "amount": 18500,
+      "status": "success",
+      "skipReason": "Store Pickup matched by shipping method ID 'local_pickup' (Store Pickup — Colombo Showroom) – Courier Not Required",
+      "orderStatus": "Processing",
+      "resolvedOrderStatus": "Processing",
+      "shippingMethod": "local_pickup",
+      "shippingMethodTitle": "Store Pickup — Colombo Showroom",
+      "shippingInstanceId": "1",
+      "courierDecision": "STORE_PICKUP",
+      "courierStatus": "COURIER_NOT_REQUIRED",
+      "courierSkipReason": "Store Pickup matched by shipping method ID 'local_pickup' (Store Pickup — Colombo Showroom) – Courier Not Required",
+      "smsSent": false,
+      "rawPayload": {
+        "id": 990103,
+        "number": "990103",
+        "status": "processing",
+        "total": "18500",
+        "date_created": "2026-12-01T08:22:33.526Z",
+        "date_paid": "2026-12-01T08:22:33.526Z",
+        "payment_method": "payhere",
+        "payment_method_title": "PayHere Online Gateway",
+        "shipping_total": "0",
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera 990103",
+          "phone": "0771234567",
+          "address_1": "No 42 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera 990103",
+          "phone": "0771234567",
+          "address_1": "No 42 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "local_pickup",
+            "method_title": "Store Pickup — Colombo Showroom",
+            "instance_id": "1",
+            "total": "0"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "product_id": 501,
+            "sku": "TEST-REBOOK-ITEM",
+            "name": "Gaming Mouse Wireless",
+            "quantity": 1,
+            "price": "18500",
+            "total": "18500"
+          }
+        ]
+      },
+      "receivedAt": "2026-12-01T08:22:33.688Z"
+    },
+    {
+      "id": "evt-skip-1796113353370-290",
+      "source": "manual_sync",
+      "event": "waybill.manual_retry",
+      "orderId": "ord-wc-990102",
+      "invoiceNumber": "WT-WC-990102",
+      "customerName": "Nimal Perera 990102",
+      "customerPhone": "+94771234567",
+      "amount": 18500,
+      "status": "skipped",
+      "skipReason": "Order status is pending payment in WooCommerce.",
+      "orderStatus": "Pending",
+      "resolvedOrderStatus": "Pending",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Trans Express Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "UNPAID_SKIPPED",
+      "courierStatus": "PENDING_PAYMENT",
+      "courierSkipReason": "Order status is pending payment in WooCommerce.",
+      "smsSent": false,
+      "rawPayload": {
+        "id": 990102,
+        "number": "990102",
+        "status": "pending",
+        "total": "18500",
+        "date_created": "2026-12-01T08:22:30.926Z",
+        "date_paid": null,
+        "payment_method": "payhere",
+        "payment_method_title": "PayHere Online Gateway",
+        "shipping_total": "350",
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera 990102",
+          "phone": "0771234567",
+          "address_1": "No 42 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera 990102",
+          "phone": "0771234567",
+          "address_1": "No 42 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "method_title": "Trans Express Courier Delivery",
+            "instance_id": "1",
+            "total": "350"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "product_id": 501,
+            "sku": "TEST-REBOOK-ITEM",
+            "name": "Gaming Mouse Wireless",
+            "quantity": 1,
+            "price": "18500",
+            "total": "18500"
+          }
+        ]
+      },
+      "receivedAt": "2026-12-01T08:22:33.103Z",
+      "errorMessage": "Order status is pending payment in WooCommerce."
+    },
+    {
+      "id": "evt-skip-1796113351342-875",
+      "source": "woocommerce",
+      "event": "order.created",
+      "orderId": "ord-wc-990102",
+      "invoiceNumber": "WT-WC-990102",
+      "customerName": "Nimal Perera 990102",
+      "customerPhone": "+94771234567",
+      "amount": 18500,
+      "status": "skipped",
+      "skipReason": "Order status is pending payment in WooCommerce.",
+      "orderStatus": "Pending",
+      "resolvedOrderStatus": "Pending",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Trans Express Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "UNPAID_SKIPPED",
+      "courierStatus": "PENDING_PAYMENT",
+      "courierSkipReason": "Order status is pending payment in WooCommerce.",
+      "smsSent": false,
+      "rawPayload": {
+        "id": 990102,
+        "number": "990102",
+        "status": "pending",
+        "total": "18500",
+        "date_created": "2026-12-01T08:22:30.926Z",
+        "date_paid": null,
+        "payment_method": "payhere",
+        "payment_method_title": "PayHere Online Gateway",
+        "shipping_total": "350",
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera 990102",
+          "phone": "0771234567",
+          "address_1": "No 42 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera 990102",
+          "phone": "0771234567",
+          "address_1": "No 42 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "method_title": "Trans Express Courier Delivery",
+            "instance_id": "1",
+            "total": "350"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "product_id": 501,
+            "sku": "TEST-REBOOK-ITEM",
+            "name": "Gaming Mouse Wireless",
+            "quantity": 1,
+            "price": "18500",
+            "total": "18500"
+          }
+        ]
+      },
+      "receivedAt": "2026-12-01T08:22:31.084Z",
+      "errorMessage": "Order status is pending payment in WooCommerce."
+    },
+    {
+      "id": "evt-1796113349117-900",
+      "source": "manual_sync",
+      "event": "waybill.manual_retry",
+      "orderId": "ord-wc-990101",
+      "invoiceNumber": "WT-WC-990101",
+      "customerName": "Nimal Perera 990101",
+      "customerPhone": "+94771234567",
+      "amount": 18500,
+      "status": "success",
+      "orderStatus": "Pending",
+      "resolvedOrderStatus": "Pending",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Trans Express Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "COURIER_DELIVERY",
+      "waybillId": "wb-990101",
+      "waybillNumber": "TE9901101",
+      "courierStatus": "BOOKED",
+      "transExpressResponse": {
+        "success": true,
+        "waybill_no": "TE9901101",
+        "id": "wb-990101",
+        "message": "Waybill created successfully"
+      },
+      "smsSent": true,
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "smsCampaignId": "CMP-9001",
+      "smsMessageId": "CMP-9001",
+      "smsGateway": "SMSlenz",
+      "rawPayload": {
+        "id": 990101,
+        "number": "990101",
+        "status": "processing",
+        "total": "18500",
+        "date_created": "2026-12-01T08:22:24.862Z",
+        "date_paid": "2026-12-01T08:22:24.862Z",
+        "payment_method": "payhere",
+        "payment_method_title": "PayHere Online Gateway",
+        "shipping_total": "350",
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera 990101",
+          "phone": "0771234567",
+          "address_1": "No 42 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera 990101",
+          "phone": "0771234567",
+          "address_1": "No 42 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "method_title": "Trans Express Courier Delivery",
+            "instance_id": "1",
+            "total": "350"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "product_id": 501,
+            "sku": "TEST-REBOOK-ITEM",
+            "name": "Gaming Mouse Wireless",
+            "quantity": 1,
+            "price": "18500",
+            "total": "18500"
+          }
+        ]
+      },
+      "receivedAt": "2026-12-01T08:22:27.771Z"
+    },
+    {
+      "id": "evt-skip-1796113344711-888",
+      "source": "woocommerce",
+      "event": "order.created",
+      "orderId": "ord-wc-990101",
+      "invoiceNumber": "WT-WC-990101",
+      "customerName": "Nimal Perera 990101",
+      "customerPhone": "+94771234567",
+      "amount": 18500,
+      "status": "success",
+      "orderStatus": "Pending",
+      "resolvedOrderStatus": "Pending",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Trans Express Courier Delivery",
+      "shippingInstanceId": "1",
+      "courierDecision": "COURIER_DELIVERY",
+      "courierStatus": "BOOKED",
+      "smsSent": true,
+      "rawPayload": {
+        "id": 990101,
+        "number": "990101",
+        "status": "pending",
+        "total": "18500",
+        "date_created": "2026-12-01T08:22:24.308Z",
+        "date_paid": null,
+        "payment_method": "payhere",
+        "payment_method_title": "PayHere Online Gateway",
+        "shipping_total": "350",
+        "billing": {
+          "first_name": "Nimal",
+          "last_name": "Perera 990101",
+          "phone": "0771234567",
+          "address_1": "No 42 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Nimal",
+          "last_name": "Perera 990101",
+          "phone": "0771234567",
+          "address_1": "No 42 Galle Road",
+          "city": "Colombo"
+        },
+        "shipping_lines": [
+          {
+            "method_id": "flat_rate",
+            "method_title": "Trans Express Courier Delivery",
+            "instance_id": "1",
+            "total": "350"
+          }
+        ],
+        "line_items": [
+          {
+            "id": 1,
+            "product_id": 501,
+            "sku": "TEST-REBOOK-ITEM",
+            "name": "Gaming Mouse Wireless",
+            "quantity": 1,
+            "price": "18500",
+            "total": "18500"
+          }
+        ]
+      },
+      "receivedAt": "2026-12-01T08:22:24.481Z",
+      "reconciledAt": "2026-12-01T08:22:28.978Z",
+      "waybillId": "wb-990101",
+      "waybillNumber": "TE9901101",
+      "smsStatus": "SENT",
+      "smsRecipient": "+94771234567",
+      "smsCampaignId": "CMP-9001",
+      "smsMessageId": "CMP-9001"
+    },
     {
       "id": "evt-dup-1796030615171-993",
       "source": "manual_sync",
@@ -6806,6 +7482,75 @@
   "customers": [],
   "smsLogs": [
     {
+      "id": "sms-te-990101-1796113348845",
+      "campaignType": "single",
+      "senderId": "WOWTEK",
+      "messageTemplate": "Hi Nimal Perera 990101!\n\nYour WOWTEK order #990101 has been booked with Trans Express Courier.\n\nTracking No: TE9901101\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+      "previewMessage": "Hi Nimal Perera 990101!\n\nYour WOWTEK order #990101 has been booked with Trans Express Courier.\n\nTracking No: TE9901101\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+      "recipientsCount": 1,
+      "sentCount": 1,
+      "deliveredCount": 0,
+      "failedCount": 0,
+      "status": "Sent",
+      "timestamp": "2026-12-01T08:22:28.709Z",
+      "recipients": [
+        {
+          "name": "Nimal Perera 990101",
+          "phone": "+94771234567",
+          "source": "WooCommerce Trans Express",
+          "renderedMessage": "Hi Nimal Perera 990101!\n\nYour WOWTEK order #990101 has been booked with Trans Express Courier.\n\nTracking No: TE9901101\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+          "status": "Sent",
+          "gatewayMessage": "Campaign ID: CMP-9001"
+        }
+      ]
+    },
+    {
+      "id": "sms-te-990101-1796113272273",
+      "campaignType": "single",
+      "senderId": "WOWTEK",
+      "messageTemplate": "Hi Nimal Perera 990101!\n\nYour WOWTEK order #990101 has been booked with Trans Express Courier.\n\nTracking No: TE9901101\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+      "previewMessage": "Hi Nimal Perera 990101!\n\nYour WOWTEK order #990101 has been booked with Trans Express Courier.\n\nTracking No: TE9901101\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+      "recipientsCount": 1,
+      "sentCount": 1,
+      "deliveredCount": 0,
+      "failedCount": 0,
+      "status": "Sent",
+      "timestamp": "2026-12-01T08:21:12.130Z",
+      "recipients": [
+        {
+          "name": "Nimal Perera 990101",
+          "phone": "+94771234567",
+          "source": "WooCommerce Trans Express",
+          "renderedMessage": "Hi Nimal Perera 990101!\n\nYour WOWTEK order #990101 has been booked with Trans Express Courier.\n\nTracking No: TE9901101\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+          "status": "Sent",
+          "gatewayMessage": "Campaign ID: CMP-9001"
+        }
+      ]
+    },
+    {
+      "id": "sms-te-990101-1796113200624",
+      "campaignType": "single",
+      "senderId": "WOWTEK",
+      "messageTemplate": "Hi Nimal Perera 990101!\n\nYour WOWTEK order #990101 has been booked with Trans Express Courier.\n\nTracking No: TE9901101\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+      "previewMessage": "Hi Nimal Perera 990101!\n\nYour WOWTEK order #990101 has been booked with Trans Express Courier.\n\nTracking No: TE9901101\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+      "recipientsCount": 1,
+      "sentCount": 1,
+      "deliveredCount": 0,
+      "failedCount": 0,
+      "status": "Sent",
+      "timestamp": "2026-12-01T08:20:00.530Z",
+      "recipients": [
+        {
+          "name": "Nimal Perera 990101",
+          "phone": "+94771234567",
+          "source": "WooCommerce Trans Express",
+          "renderedMessage": "Hi Nimal Perera 990101!\n\nYour WOWTEK order #990101 has been booked with Trans Express Courier.\n\nTracking No: TE9901101\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+          "status": "Sent",
+          "gatewayMessage": "Campaign ID: CMP-9001"
+        }
+      ]
+    },
+    {
       "id": "sms-te-990015-1796030607973",
       "campaignType": "single",
       "senderId": "WOWTEK",
@@ -7014,5 +7759,5 @@
     }
   ],
   "smsNotifications": [],
-  "lastUpdated": "2026-11-30T09:23:35.171Z"
+  "lastUpdated": "2026-12-01T08:22:36.506Z"
 }
