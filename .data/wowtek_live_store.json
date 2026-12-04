@@ -1,6 +1,182 @@
 {
   "orders": [
     {
+      "id": "ord-wc-999002",
+      "invoiceNumber": "WT-WC-999002",
+      "wcOrderId": "999002",
+      "wcStatus": "processing",
+      "refundedTotal": 0,
+      "channel": "woocommerce",
+      "channelName": "WooCommerce Store",
+      "paymentGateway": "mintpay",
+      "paymentGatewayName": "Mintpay (Pay in 3)",
+      "customerName": "Synth Pickup",
+      "customerPhone": "+94770000002",
+      "deliveryAddress": "Store Counter",
+      "city": "Colombo",
+      "items": [
+        {
+          "sku": "WT-TEST-2",
+          "barcode": "4792359108395",
+          "name": "Test Cable",
+          "quantity": 1,
+          "unitPrice": 3200,
+          "costPrice": 0,
+          "isRegistered": false
+        }
+      ],
+      "grossTotal": 3200,
+      "platformFeePercent": 0,
+      "platformFeeAmount": 0,
+      "gatewayFeePercent": 12,
+      "gatewayFeeAmount": 384,
+      "courierFee": 0,
+      "costOfGoods": 0,
+      "netProfit": 0,
+      "profitStatus": "Pending / Inventory Not Found",
+      "hasUnregisteredItems": true,
+      "unregisteredItemsCount": 1,
+      "status": "Processing",
+      "isPaid": true,
+      "datePaid": "2026-12-03T18:05:10",
+      "paymentStatus": "Paid",
+      "shippingMethod": "local_pickup",
+      "shippingMethodTitle": "Store Pickup",
+      "shippingInstanceId": "",
+      "courierDecision": "STORE_PICKUP",
+      "courierDecisionReason": "Store Pickup matched by shipping method ID 'local_pickup' (Store Pickup) – Courier Not Required",
+      "courierCodAmount": 0,
+      "waybillGenerated": false,
+      "courierStatus": "COURIER_NOT_REQUIRED",
+      "courierSkipReason": "Store Pickup matched by shipping method ID 'local_pickup' (Store Pickup) – Courier Not Required",
+      "waybillBookingRef": "WT-TE-WC-999002",
+      "wcDateModified": null,
+      "lastWooRestCheckAt": "2026-12-04T06:29:53.110Z",
+      "lastWooRestVerified": true,
+      "paymentDiagnostics": {
+        "wcOrderId": "999002",
+        "paymentMethod": "mintpay",
+        "paymentMethodTitle": "Mintpay (Pay in 3)",
+        "wcStatus": "processing",
+        "datePaid": "2026-12-03T18:05:10",
+        "dateModified": null,
+        "transactionIdPresent": false,
+        "lastWooSyncAt": "2026-12-04T06:29:53.110Z",
+        "wooRestChecked": true,
+        "wooRestConfigured": true,
+        "wooRestSource": "test_override",
+        "deliveryMethod": "Store Pickup",
+        "deliveryClassification": "STORE_PICKUP",
+        "finalOmsPaymentClassification": "Paid"
+      },
+      "smsConfirmationSent": false,
+      "createdAt": "2026-12-03T18:05:00.000Z",
+      "updatedAt": "2026-12-04T06:29:53.110Z",
+      "notes": "Live WooCommerce Order #999002. Store Pickup matched by shipping method ID 'local_pickup' (Store Pickup) – Courier Not Required."
+    },
+    {
+      "id": "ord-wc-999001",
+      "invoiceNumber": "WT-WC-999001",
+      "wcOrderId": "999001",
+      "wcStatus": "processing",
+      "refundedTotal": 0,
+      "channel": "woocommerce",
+      "channelName": "WooCommerce Store",
+      "paymentGateway": "cash_cod",
+      "paymentGatewayName": "Cash on Delivery (COD)",
+      "customerName": "Synth Courier",
+      "customerPhone": "+94770000001",
+      "deliveryAddress": "10 Test Rd",
+      "city": "Colombo",
+      "items": [
+        {
+          "sku": "WT-TEST-1",
+          "barcode": "4798583665530",
+          "name": "Test Gadget",
+          "quantity": 1,
+          "unitPrice": 4500,
+          "costPrice": 0,
+          "isRegistered": false
+        }
+      ],
+      "grossTotal": 4500,
+      "platformFeePercent": 0,
+      "platformFeeAmount": 0,
+      "gatewayFeePercent": 0,
+      "gatewayFeeAmount": 0,
+      "courierFee": 450,
+      "costOfGoods": 0,
+      "netProfit": 0,
+      "profitStatus": "Pending / Inventory Not Found",
+      "hasUnregisteredItems": true,
+      "unregisteredItemsCount": 1,
+      "status": "Processing",
+      "isPaid": false,
+      "datePaid": null,
+      "paymentStatus": "COD",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Courier Delivery",
+      "shippingInstanceId": "",
+      "courierDecision": "COURIER_DELIVERY",
+      "courierDecisionReason": "Courier Delivery matched by shipping method ID 'flat_rate' (Courier Delivery)",
+      "courierCodAmount": 4500,
+      "createdAt": "2026-12-03T18:00:00.000Z",
+      "updatedAt": "2026-12-04T06:29:54.136Z",
+      "waybillGenerated": true,
+      "waybillNumber": "TEMOCK999001",
+      "waybillId": "TEMOCK999001",
+      "transExpressTrackingNumber": "TEMOCK999001",
+      "courierStatus": "BOOKED",
+      "waybillAttempts": 1,
+      "waybillLastAttemptAt": "2026-12-04T06:29:51.550Z",
+      "waybillBookingRef": "WT-TE-WC-999001",
+      "waybillLastRequestRef": "WT-TE-WC-999001 | http://127.0.0.1:48762/api/orders/upload/single-auto | src:env",
+      "transExpressResponse": {
+        "status": 200,
+        "data": {
+          "order": {
+            "waybill_id": "TEMOCK999001"
+          }
+        }
+      },
+      "wcDateModified": null,
+      "lastWooRestCheckAt": "2026-12-04T06:29:53.707Z",
+      "lastWooRestVerified": true,
+      "paymentDiagnostics": {
+        "wcOrderId": "999001",
+        "paymentMethod": "cod",
+        "paymentMethodTitle": "Cash on Delivery (COD)",
+        "wcStatus": "processing",
+        "datePaid": null,
+        "dateModified": null,
+        "transactionIdPresent": false,
+        "lastWooSyncAt": "2026-12-04T06:29:53.707Z",
+        "wooRestChecked": true,
+        "wooRestConfigured": true,
+        "wooRestSource": "test_override",
+        "deliveryMethod": "Courier Delivery",
+        "deliveryClassification": "COURIER_DELIVERY",
+        "finalOmsPaymentClassification": "COD"
+      },
+      "inventoryDeducted": true,
+      "smsConfirmationSent": false,
+      "smsStatus": "FAILED",
+      "smsRecipient": "+94770000001",
+      "notes": "Live WooCommerce Order #999001. Event: order.created. No webhook secret configured on server; WooCommerce REST check enforced when configured.. [Trans Express Waybill: TEMOCK999001]",
+      "smsRetryCount": 0,
+      "smsNotificationKey": "999001::TEMOCK999001::TRANS_EXPRESS_TRACKING",
+      "smsError": "SMSlenz rejected request (HTTP 200)",
+      "_id": "6b125de030011d93858cda23",
+      "lastWebhookMeta": {
+        "wcWebhookId": "999",
+        "wcDeliveryId": null,
+        "wcSource": null
+      },
+      "lastWebhookReceivedAt": "2026-12-04T06:29:51.550Z",
+      "lastWebhookTopic": "order.created",
+      "orderId": "ord-wc-999001"
+    },
+    {
       "id": "ord-wc-990106",
       "invoiceNumber": "WT-WC-990106",
       "wcOrderId": "990106",
@@ -2683,6 +2859,39 @@
   ],
   "waybills": [
     {
+      "id": "TEMOCK999001",
+      "orderId": "ord-wc-999001",
+      "wcOrderId": "999001",
+      "bookingRef": "WT-TE-WC-999001",
+      "trackingNumber": "TEMOCK999001",
+      "recipientName": "Synth Courier",
+      "recipientPhone": "0770000001",
+      "destination": "10 Test Rd, Colombo",
+      "district": "Colombo",
+      "cityId": 864,
+      "codAmount": 4500,
+      "weightKg": 0.5,
+      "status": "Queued",
+      "bookingDate": "04/12/2026 06:29 AM",
+      "courierNotes": "Live Trans Express Barcode Waybill (TEMOCK999001). WooCommerce Order #999001. Cash on Delivery (COD) (COD full payable amount: Rs. 4500)",
+      "labelPrinted": false,
+      "attemptCount": 1,
+      "smsStatus": "FAILED",
+      "smsRecipient": "+94770000001",
+      "labelSource": "internal_dispatch_document",
+      "itemsManifest": [
+        {
+          "sku": "WT-TEST-1",
+          "name": "Test Gadget",
+          "quantity": 1,
+          "unitPrice": 4500
+        }
+      ],
+      "smsRetryCount": 0,
+      "smsNotificationKey": "999001::TEMOCK999001::TRANS_EXPRESS_TRACKING",
+      "smsError": "SMSlenz rejected request (HTTP 200)"
+    },
+    {
       "id": "TE-MOCK-9003",
       "orderId": "ord-wc-990104",
       "wcOrderId": "990104",
@@ -3208,6 +3417,261 @@
     }
   ],
   "webhookEvents": [
+    {
+      "id": "evt-dup-1796365794142-644",
+      "source": "woocommerce",
+      "event": "order.updated (deduplicated)",
+      "orderId": "ord-wc-999001",
+      "invoiceNumber": "WT-WC-999001",
+      "customerName": "Synth Courier",
+      "customerPhone": "+94770000001",
+      "amount": 4500,
+      "status": "success",
+      "orderStatus": "Processing",
+      "resolvedOrderStatus": "Processing",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Courier Delivery",
+      "shippingInstanceId": "",
+      "courierDecision": "COURIER_DELIVERY",
+      "waybillId": "TEMOCK999001",
+      "waybillNumber": "TEMOCK999001",
+      "courierStatus": "BOOKED",
+      "smsSent": false,
+      "smsStatus": "FAILED",
+      "smsRecipient": "+94770000001",
+      "rawPayload": {
+        "id": 999001,
+        "number": "999001",
+        "status": "processing",
+        "currency": "LKR",
+        "total": "4500.00",
+        "payment_method": "cod",
+        "payment_method_title": "Cash on delivery",
+        "date_created_gmt": "2026-12-03T18:00:00",
+        "shipping_lines": [
+          {
+            "id": 1,
+            "method_id": "flat_rate",
+            "method_title": "Courier Delivery"
+          }
+        ],
+        "billing": {
+          "first_name": "Synth",
+          "last_name": "Courier",
+          "phone": "0770000001",
+          "address_1": "10 Test Rd",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Synth",
+          "last_name": "Courier",
+          "phone": "0770000001",
+          "address_1": "10 Test Rd",
+          "city": "Colombo"
+        },
+        "line_items": [
+          {
+            "id": 1,
+            "name": "Test Gadget",
+            "quantity": 1,
+            "total": "4500.00",
+            "sku": "WT-TEST-1"
+          }
+        ]
+      },
+      "receivedAt": "2026-12-04T06:29:53.707Z"
+    },
+    {
+      "id": "evt-excl-1796365793456-461",
+      "source": "woocommerce",
+      "event": "order.created",
+      "orderId": "ord-wc-999002",
+      "invoiceNumber": "WT-WC-999002",
+      "customerName": "Synth Pickup",
+      "customerPhone": "+94770000002",
+      "amount": 3200,
+      "status": "success",
+      "skipReason": "Store Pickup matched by shipping method ID 'local_pickup' (Store Pickup) – Courier Not Required",
+      "orderStatus": "Processing",
+      "resolvedOrderStatus": "Processing",
+      "shippingMethod": "local_pickup",
+      "shippingMethodTitle": "Store Pickup",
+      "shippingInstanceId": "",
+      "courierDecision": "STORE_PICKUP",
+      "courierStatus": "COURIER_NOT_REQUIRED",
+      "courierSkipReason": "Store Pickup matched by shipping method ID 'local_pickup' (Store Pickup) – Courier Not Required",
+      "smsSent": false,
+      "rawPayload": {
+        "id": 999002,
+        "number": "999002",
+        "status": "processing",
+        "currency": "LKR",
+        "total": "3200.00",
+        "payment_method": "mintpay",
+        "payment_method_title": "Mintpay",
+        "date_created_gmt": "2026-12-03T18:05:00",
+        "date_paid_gmt": "2026-12-03T18:05:10",
+        "shipping_lines": [
+          {
+            "id": 2,
+            "method_id": "local_pickup",
+            "method_title": "Store Pickup"
+          }
+        ],
+        "billing": {
+          "first_name": "Synth",
+          "last_name": "Pickup",
+          "phone": "0770000002",
+          "address_1": "Store Counter",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Synth",
+          "last_name": "Pickup",
+          "phone": "0770000002",
+          "address_1": "Store Counter",
+          "city": "Colombo"
+        },
+        "line_items": [
+          {
+            "id": 2,
+            "name": "Test Cable",
+            "quantity": 1,
+            "total": "3200.00",
+            "sku": "WT-TEST-2"
+          }
+        ]
+      },
+      "receivedAt": "2026-12-04T06:29:53.110Z"
+    },
+    {
+      "id": "evt-1796365792870-446",
+      "source": "woocommerce",
+      "event": "order.created",
+      "orderId": "ord-wc-999001",
+      "invoiceNumber": "WT-WC-999001",
+      "customerName": "Synth Courier",
+      "customerPhone": "+94770000001",
+      "amount": 4500,
+      "status": "success",
+      "orderStatus": "Processing",
+      "resolvedOrderStatus": "Processing",
+      "shippingMethod": "flat_rate",
+      "shippingMethodTitle": "Courier Delivery",
+      "shippingInstanceId": "",
+      "courierDecision": "COURIER_DELIVERY",
+      "waybillId": "TEMOCK999001",
+      "waybillNumber": "TEMOCK999001",
+      "courierStatus": "BOOKED",
+      "transExpressResponse": {
+        "status": 200,
+        "data": {
+          "order": {
+            "waybill_id": "TEMOCK999001"
+          }
+        }
+      },
+      "smsSent": false,
+      "smsStatus": "FAILED",
+      "smsRecipient": "+94770000001",
+      "smsError": "SMSlenz rejected request (HTTP 200)",
+      "smsGateway": "SMSlenz",
+      "rawPayload": {
+        "id": 999001,
+        "number": "999001",
+        "status": "processing",
+        "currency": "LKR",
+        "total": "4500.00",
+        "payment_method": "cod",
+        "payment_method_title": "Cash on delivery",
+        "date_created_gmt": "2026-12-03T18:00:00",
+        "shipping_lines": [
+          {
+            "id": 1,
+            "method_id": "flat_rate",
+            "method_title": "Courier Delivery"
+          }
+        ],
+        "billing": {
+          "first_name": "Synth",
+          "last_name": "Courier",
+          "phone": "0770000001",
+          "address_1": "10 Test Rd",
+          "city": "Colombo"
+        },
+        "shipping": {
+          "first_name": "Synth",
+          "last_name": "Courier",
+          "phone": "0770000001",
+          "address_1": "10 Test Rd",
+          "city": "Colombo"
+        },
+        "line_items": [
+          {
+            "id": 1,
+            "name": "Test Gadget",
+            "quantity": 1,
+            "total": "4500.00",
+            "sku": "WT-TEST-1"
+          }
+        ]
+      },
+      "receivedAt": "2026-12-04T06:29:51.550Z"
+    },
+    {
+      "id": "evt-ping-1796365791369-475",
+      "source": "woocommerce",
+      "event": "webhook.ping",
+      "status": "success",
+      "rawPayload": {
+        "webhook_id": "999"
+      },
+      "receivedAt": "2026-12-04T06:29:51.303Z"
+    },
+    {
+      "id": "evt-err-1796365791194-455",
+      "source": "woocommerce",
+      "event": "order.created (invalid_payload)",
+      "status": "failed",
+      "rawPayload": {
+        "diagnostics": {
+          "topic": "order.created",
+          "contentType": "application/json",
+          "bodyBytes": 23,
+          "signatureHeaderPresent": false,
+          "signatureAlgorithm": "unconfigured",
+          "secretConfigured": false,
+          "secretSource": "none"
+        },
+        "errorCode": "MISSING_ORDER_ID",
+        "error": "Invalid WooCommerce webhook payload: missing order ID.",
+        "rawTextPreview": "{\"status\":\"processing\"}"
+      },
+      "receivedAt": "2026-12-04T06:29:51.129Z",
+      "errorMessage": "Invalid WooCommerce webhook payload: missing order ID."
+    },
+    {
+      "id": "evt-err-1796365791031-409",
+      "source": "woocommerce",
+      "event": "order.created (invalid_payload)",
+      "status": "failed",
+      "rawPayload": {
+        "diagnostics": {
+          "topic": "order.created",
+          "contentType": "application/json",
+          "bodyBytes": 9,
+          "signatureHeaderPresent": false,
+          "signatureAlgorithm": "unconfigured",
+          "secretConfigured": false,
+          "secretSource": "none"
+        },
+        "errorCode": "JSON_PARSE_ERROR",
+        "error": "Malformed WooCommerce JSON payload: Expected property name or '}' in JSON at position 1 (line 1 column 2)",
+        "rawTextPreview": "{bad-json"
+      },
+      "receivedAt": "2026-12-04T06:29:50.964Z",
+      "errorMessage": "Malformed WooCommerce JSON payload: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+    },
     {
       "id": "evt-skip-1796115382600-273",
       "source": "woocommerce",
@@ -8116,6 +8580,52 @@
   "customers": [],
   "smsLogs": [
     {
+      "id": "sms-te-999001-1796365792714",
+      "campaignType": "single",
+      "senderId": "WOWTEK",
+      "messageTemplate": "Hi Synth Courier!\n\nYour WOWTEK order #999001 has been booked with Trans Express Courier.\n\nTracking No: TEMOCK999001\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+      "previewMessage": "Hi Synth Courier!\n\nYour WOWTEK order #999001 has been booked with Trans Express Courier.\n\nTracking No: TEMOCK999001\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+      "recipientsCount": 1,
+      "sentCount": 0,
+      "deliveredCount": 0,
+      "failedCount": 1,
+      "status": "Failed",
+      "timestamp": "2026-12-04T06:29:52.631Z",
+      "recipients": [
+        {
+          "name": "Synth Courier",
+          "phone": "+94770000001",
+          "source": "WooCommerce Trans Express",
+          "renderedMessage": "Hi Synth Courier!\n\nYour WOWTEK order #999001 has been booked with Trans Express Courier.\n\nTracking No: TEMOCK999001\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+          "status": "Failed",
+          "gatewayMessage": "SMSlenz rejected request (HTTP 200)"
+        }
+      ]
+    },
+    {
+      "id": "sms-te-999001-1796365747082",
+      "campaignType": "single",
+      "senderId": "WOWTEK",
+      "messageTemplate": "Hi Synth Courier!\n\nYour WOWTEK order #999001 has been booked with Trans Express Courier.\n\nTracking No: TEMOCK999001\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+      "previewMessage": "Hi Synth Courier!\n\nYour WOWTEK order #999001 has been booked with Trans Express Courier.\n\nTracking No: TEMOCK999001\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+      "recipientsCount": 1,
+      "sentCount": 0,
+      "deliveredCount": 0,
+      "failedCount": 1,
+      "status": "Failed",
+      "timestamp": "2026-12-04T06:29:06.972Z",
+      "recipients": [
+        {
+          "name": "Synth Courier",
+          "phone": "+94770000001",
+          "source": "WooCommerce Trans Express",
+          "renderedMessage": "Hi Synth Courier!\n\nYour WOWTEK order #999001 has been booked with Trans Express Courier.\n\nTracking No: TEMOCK999001\n\nThank you for shopping with WOWTEK!\n\nwowtek.lk",
+          "status": "Failed",
+          "gatewayMessage": "SMSlenz rejected request (HTTP 200)"
+        }
+      ]
+    },
+    {
       "id": "sms-te-990104-1796115381492",
       "campaignType": "single",
       "senderId": "WOWTEK",
@@ -8462,5 +8972,5 @@
     }
   ],
   "smsNotifications": [],
-  "lastUpdated": "2026-12-01T08:56:22.713Z"
+  "lastUpdated": "2026-12-04T06:29:54.142Z"
 }

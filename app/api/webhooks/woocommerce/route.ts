@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
-import { getApiConfig, saveWebhookEvent } from '@/lib/db';
+import { getApiConfig } from '@/lib/db';
+import { connectToMongoDB, isMongoConfigured } from '@/lib/mongodb';
 import {
   saveServerWebhookEvent,
   broadcastLiveUpdate,
@@ -11,6 +12,89 @@ import { processWooOrderWithCourier } from '@/lib/wooCourierPipeline';
 import { resolveWooRestCredentials } from '@/lib/wooPaymentSync';
 
 export const dynamic = 'force-dynamic';
+
+class WebhookPayloadValidationError extends Error {
+  isClientPayloadError = true;
+  code: string;
+
+  constructor(message: string, code = 'INVALID_PAYLOAD') {
+    super(message);
+    this.name = 'WebhookPayloadValidationError';
+    this.code = code;
+  }
+}
+
+interface SafeWebhookMeta {
+  topic: string;
+  resource?: string;
+  event?: string;
+  wcWebhookId?: string;
+  wcDeliveryId?: string;
+  wcSource?: string;
+  contentType: string;
+  bodyBytes: number;
+  signatureHeaderPresent: boolean;
+  signatureAlgorithm: string;
+  secretConfigured: boolean;
+  secretSource: 'env' | 'mongo' | 'none';
+}
+
+function redactPayloadForLog(payload: unknown): any {
+  if (!payload || typeof payload !== 'object') return payload;
+  if (Array.isArray(payload)) return payload.map(redactPayloadForLog);
+  const sensitiveKeyPattern = /secret|token|password|card_number|cvv|cvc|authorization|api_key|consumer_key|consumer_secret/i;
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(payload as Record<string, unknown>)) {
+    if (sensitiveKeyPattern.test(k)) {
+      out[k] = '[REDACTED]';
+    } else if (v && typeof v === 'object') {
+      out[k] = redactPayloadForLog(v);
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+async function persistWebhookDiagnostic(params: {
+  eventDoc: WebhookEvent;
+  logEntry: Record<string, any>;
+  broadcastType?: 'webhook_ping' | 'webhook_error';
+}): Promise<boolean> {
+  saveServerWebhookEvent(params.eventDoc);
+
+  let mongoPersisted = false;
+  try {
+    const mongoConn = await connectToMongoDB();
+    if (mongoConn) {
+      await Promise.all([
+        mongoConn.db.collection('webhook_events').updateOne(
+          { id: params.eventDoc.id },
+          { $set: params.eventDoc },
+          { upsert: true }
+        ),
+        mongoConn.db.collection('webhook_logs').insertOne({
+          ...params.logEntry,
+          webhookEventId: params.eventDoc.id,
+          createdAt: new Date(),
+        }),
+      ]);
+      mongoPersisted = true;
+    }
+  } catch (dbErr: any) {
+    console.error('[WooCommerce Webhook] Failed persisting diagnostic log to MongoDB:', dbErr?.message || dbErr);
+  }
+
+  if (params.broadcastType) {
+    broadcastLiveUpdate({
+      type: params.broadcastType,
+      event: params.eventDoc,
+      timestamp: params.eventDoc.receivedAt,
+    });
+  }
+
+  return mongoPersisted;
+}
 
 /**
  * Validates WooCommerce HMAC-SHA256 webhook signature using the configured secret
@@ -110,6 +194,71 @@ function verifyWebhookSignature(
 }
 
 /**
+ * Safely parses incoming WooCommerce JSON or application/x-www-form-urlencoded bodies.
+ * Throws WebhookPayloadValidationError when JSON is malformed or payload is empty.
+ */
+function parseIncomingWebhookBody(rawText: string, contentType: string): any {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    throw new WebhookPayloadValidationError(
+      'Empty WooCommerce webhook request body.',
+      'EMPTY_BODY'
+    );
+  }
+
+  const looksLikeJson = contentType.includes('json') || /^[\[{]/.test(trimmed);
+
+  try {
+    return JSON.parse(trimmed);
+  } catch (jsonErr: any) {
+    if (looksLikeJson && !contentType.includes('x-www-form-urlencoded')) {
+      throw new WebhookPayloadValidationError(
+        `Malformed WooCommerce JSON payload: ${jsonErr?.message || 'Invalid JSON syntax'}`,
+        'JSON_PARSE_ERROR'
+      );
+    }
+  }
+
+  // Handle application/x-www-form-urlencoded (e.g. webhook_id=123 or payload={...})
+  const urlParams = new URLSearchParams(rawText);
+  const obj: Record<string, any> = {};
+  urlParams.forEach((v, k) => {
+    obj[k] = v;
+  });
+
+  if (typeof obj.payload === 'string' && obj.payload.trim()) {
+    try {
+      return JSON.parse(obj.payload);
+    } catch (nestedErr: any) {
+      throw new WebhookPayloadValidationError(
+        `Malformed JSON inside form-encoded 'payload' parameter: ${nestedErr?.message || 'Invalid JSON'}`,
+        'FORM_PAYLOAD_JSON_ERROR'
+      );
+    }
+  }
+
+  // Handle nested bracket notation e.g. order[id]=11754
+  if (Object.keys(obj).length > 0) {
+    const keys = Object.keys(obj);
+    if (keys.length === 1 && obj[keys[0]] === '' && /^[\[{]/.test(keys[0].trim())) {
+      throw new WebhookPayloadValidationError(
+        'Malformed WooCommerce JSON payload.',
+        'JSON_PARSE_ERROR'
+      );
+    }
+    if (obj['order[id]'] !== undefined && obj.id === undefined) {
+      obj.id = obj['order[id]'];
+    }
+    return obj;
+  }
+
+  throw new WebhookPayloadValidationError(
+    'Unsupported or unparseable WooCommerce webhook payload.',
+    'UNPARSEABLE_BODY'
+  );
+}
+
+/**
  * Extracts and normalizes WooCommerce order payloads across standard REST webhooks
  * (`order.created`, `order.updated`) and WooCommerce action hooks (`{ arg: 11754 }`).
  */
@@ -180,7 +329,7 @@ export async function OPTIONS() {
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
       'Access-Control-Allow-Headers':
-        'Content-Type, Authorization, x-wc-webhook-topic, x-wc-webhook-source, x-wc-webhook-signature, x-wc-webhook-id, x-wc-webhook-resource, x-wc-webhook-event',
+        'Content-Type, Authorization, x-wc-webhook-topic, x-wc-webhook-source, x-wc-webhook-signature, x-wc-webhook-id, x-wc-webhook-delivery-id, x-wc-webhook-resource, x-wc-webhook-event',
     },
   });
 }
@@ -188,12 +337,14 @@ export async function OPTIONS() {
 /**
  * POST /api/webhooks/woocommerce
  * Primary live endpoint for WooCommerce webhook deliveries.
- * Validates signatures cleanly, verifies payment state via WooCommerce REST when needed,
+ * Validates signatures cleanly, persists incoming orders immediately to MongoDB,
+ * verifies payment state via WooCommerce REST when needed,
  * books Trans Express on eligible Courier Delivery orders, and sends SMSlenz tracking SMS.
  */
 export async function POST(req: NextRequest) {
   const receivedAt = new Date().toISOString();
   let rawText = '';
+  const contentType = (req.headers.get('content-type') || '').toLowerCase();
 
   const corsHeaders = {
     'Access-Control-Allow-Origin': '*',
@@ -201,93 +352,160 @@ export async function POST(req: NextRequest) {
     'Content-Type': 'application/json',
   };
 
+  const topicHeader = (
+    req.headers.get('x-wc-webhook-topic') ||
+    req.headers.get('x-wc-webhook-event') ||
+    'order.created'
+  )
+    .trim()
+    .toLowerCase();
+  const signatureHeader = req.headers.get('x-wc-webhook-signature');
+  const wcWebhookId = req.headers.get('x-wc-webhook-id') || undefined;
+  const wcDeliveryId = req.headers.get('x-wc-webhook-delivery-id') || undefined;
+  const wcResource = req.headers.get('x-wc-webhook-resource') || undefined;
+  const wcEventHeader = req.headers.get('x-wc-webhook-event') || undefined;
+  const wcSource = req.headers.get('x-wc-webhook-source') || undefined;
+
+  let diagnosticMeta: SafeWebhookMeta = {
+    topic: topicHeader,
+    resource: wcResource,
+    event: wcEventHeader,
+    wcWebhookId,
+    wcDeliveryId,
+    wcSource,
+    contentType,
+    bodyBytes: 0,
+    signatureHeaderPresent: Boolean(signatureHeader),
+    signatureAlgorithm: 'pending',
+    secretConfigured: Boolean(process.env.WC_WEBHOOK_SECRET?.trim()),
+    secretSource: process.env.WC_WEBHOOK_SECRET?.trim() ? 'env' : 'none',
+  };
+
   try {
     rawText = await req.text();
-
-    const topicHeader = (
-      req.headers.get('x-wc-webhook-topic') ||
-      req.headers.get('x-wc-webhook-event') ||
-      'order.created'
-    ).toLowerCase();
-
-    const signatureHeader = req.headers.get('x-wc-webhook-signature');
+    diagnosticMeta.bodyBytes = Buffer.byteLength(rawText, 'utf8');
 
     const mongoConfig = await readServerApiConfigFromMongo();
     const apiConfig = { ...(await getApiConfig()), ...(mongoConfig || {}) };
-    const effectiveSecret = (
-      process.env.WC_WEBHOOK_SECRET ||
-      apiConfig.woocommerceWebhookSecret ||
-      ''
-    ).trim();
+    const envSecret = (process.env.WC_WEBHOOK_SECRET || '').trim();
+    const mongoSecret = (apiConfig.woocommerceWebhookSecret || '').trim();
+    const effectiveSecret = envSecret || mongoSecret;
 
-    // Parse incoming payload safely (JSON or WooCommerce form-urlencoded ping)
-    let parsedData: any = {};
-    try {
-      parsedData = JSON.parse(rawText);
-    } catch {
-      try {
-        const urlParams = new URLSearchParams(rawText);
-        const obj: any = {};
-        urlParams.forEach((v, k) => {
-          obj[k] = v;
-        });
-        parsedData = obj;
-      } catch {
-        parsedData = { raw: rawText };
-      }
-    }
+    diagnosticMeta.secretConfigured = Boolean(effectiveSecret);
+    diagnosticMeta.secretSource = envSecret ? 'env' : mongoSecret ? 'mongo' : 'none';
 
-    const isPing =
-      topicHeader.includes('ping') ||
-      parsedData.webhook_id !== undefined ||
-      parsedData.ping !== undefined ||
-      (parsedData.status === 'active' && !parsedData.id && !parsedData.billing);
-
+    // 1. Verify signature against raw bytes FIRST (reject unauthorized requests loudly with 401 + Mongo diagnostic)
     const sigCheck = verifyWebhookSignature(rawText, signatureHeader, effectiveSecret);
+    diagnosticMeta.signatureAlgorithm = sigCheck.algorithm;
+
     if (!sigCheck.valid) {
+      let bestOrderId: string | undefined;
+      try {
+        const preview = JSON.parse(rawText);
+        const candidateId = preview?.id ?? preview?.order_id ?? preview?.number;
+        if (candidateId !== undefined) bestOrderId = String(candidateId).replace(/^#/, '');
+      } catch {
+        // Ignore parse failures during 401 diagnostic extraction
+      }
+
       const rejectedEvent: WebhookEvent = {
         id: `evt-sig-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
         source: 'woocommerce',
         event: `${topicHeader} (signature_rejected)`,
+        orderId: bestOrderId ? `ord-wc-${bestOrderId}` : undefined,
+        invoiceNumber: bestOrderId ? `WT-WC-${bestOrderId}` : undefined,
         status: 'failed',
-        rawPayload: { topic: topicHeader, algorithm: sigCheck.algorithm },
+        rawPayload: {
+          diagnostics: diagnosticMeta,
+          signatureAlgorithm: sigCheck.algorithm,
+        },
         receivedAt,
         errorMessage: sigCheck.reason,
       };
-      saveServerWebhookEvent(rejectedEvent);
-      await saveWebhookEvent(rejectedEvent);
+
+      await persistWebhookDiagnostic({
+        eventDoc: rejectedEvent,
+        broadcastType: 'webhook_error',
+        logEntry: {
+          event: 'webhook.signature_rejected',
+          httpStatus: 401,
+          orderId: bestOrderId || null,
+          invoiceNumber: rejectedEvent.invoiceNumber || null,
+          error: sigCheck.reason,
+          diagnostics: diagnosticMeta,
+        },
+      });
 
       return NextResponse.json(
         {
           success: false,
           error: sigCheck.reason,
           signatureVerification: sigCheck,
+          webhookEventId: rejectedEvent.id,
           receivedAt,
         },
         { status: 401, headers: corsHeaders }
       );
     }
 
-    // -------------------------------------------------------------------------
-    // Handle WooCommerce Webhook Ping / Handshake verification test
-    // -------------------------------------------------------------------------
+    // 2. Parse body safely (throws WebhookPayloadValidationError -> 400 on malformed JSON or empty body)
+    const parsedData = parseIncomingWebhookBody(rawText, contentType);
+
+    // 3. Detect WooCommerce Webhook Ping ONLY when no real order payload identity is present
+    const hasOrderIdentity = Boolean(
+      parsedData &&
+        typeof parsedData === 'object' &&
+        (parsedData.id !== undefined ||
+          parsedData.order_id !== undefined ||
+          parsedData.number !== undefined ||
+          parsedData.arg !== undefined ||
+          (parsedData.billing && typeof parsedData.billing === 'object') ||
+          (parsedData.order &&
+            typeof parsedData.order === 'object' &&
+            (parsedData.order.id !== undefined || parsedData.order.order_id !== undefined)) ||
+          (parsedData.data &&
+            typeof parsedData.data === 'object' &&
+            (parsedData.data.id !== undefined || parsedData.data.order_id !== undefined)))
+    );
+
+    const isPing =
+      !hasOrderIdentity &&
+      (topicHeader.includes('ping') ||
+        parsedData?.webhook_id !== undefined ||
+        parsedData?.ping !== undefined ||
+        parsedData?.status === 'active');
+
     if (isPing) {
       const pingEvent: WebhookEvent = {
-        id: `evt-ping-${Date.now()}`,
+        id: `evt-ping-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
         source: 'woocommerce',
         event: 'webhook.ping',
         status: 'success',
-        rawPayload: parsedData,
+        rawPayload: redactPayloadForLog(parsedData),
         receivedAt,
       };
 
-      saveServerWebhookEvent(pingEvent);
-      await saveWebhookEvent(pingEvent);
-
-      broadcastLiveUpdate({
-        type: 'webhook_ping',
-        event: pingEvent,
+      const persisted = await persistWebhookDiagnostic({
+        eventDoc: pingEvent,
+        broadcastType: 'webhook_ping',
+        logEntry: {
+          event: 'webhook.ping',
+          httpStatus: 200,
+          diagnostics: diagnosticMeta,
+          webhookId: parsedData?.webhook_id || wcWebhookId || null,
+        },
       });
+
+      if (isMongoConfigured() && !persisted) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'MongoDB database is configured but unreachable; failed to persist webhook ping.',
+            receivedAt,
+          },
+          { status: 500, headers: corsHeaders }
+        );
+      }
 
       return NextResponse.json(
         {
@@ -296,26 +514,25 @@ export async function POST(req: NextRequest) {
             'WooCommerce Webhook Ping verified. WOWTEK Pro listener is active and ready for live orders.',
           secretVerified: sigCheck.signatureVerified,
           signatureStatus: sigCheck.reason,
+          webhookEventId: pingEvent.id,
           timestamp: receivedAt,
         },
         { headers: corsHeaders }
       );
     }
 
+    // 4. Normalize order object & require valid WooCommerce order identity
     const { rawOrderObj, isMinimalPayload } = normalizeIncomingWebhookOrder(parsedData, topicHeader);
 
+    const candidateOrderId = rawOrderObj?.id ?? rawOrderObj?.order_id ?? rawOrderObj?.number;
     if (
-      rawOrderObj?.id === undefined &&
-      rawOrderObj?.order_id === undefined &&
-      rawOrderObj?.number === undefined
+      candidateOrderId === undefined ||
+      candidateOrderId === null ||
+      String(candidateOrderId).trim() === ''
     ) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: 'Invalid WooCommerce webhook payload: missing order ID.',
-          receivedAt,
-        },
-        { status: 400, headers: corsHeaders }
+      throw new WebhookPayloadValidationError(
+        'Invalid WooCommerce webhook payload: missing order ID.',
+        'MISSING_ORDER_ID'
       );
     }
 
@@ -349,6 +566,11 @@ export async function POST(req: NextRequest) {
       endpointOverrideUrl: devCourierOverride,
       smsEndpointOverrideUrl: devSmsOverride,
       wooRestBaseOverride: devWooRestOverride,
+      webhookMeta: {
+        wcWebhookId,
+        wcDeliveryId,
+        wcSource,
+      },
     });
 
     if (result.action === 'skipped_unpaid_or_status' || result.action === 'status_synced') {
@@ -371,6 +593,14 @@ export async function POST(req: NextRequest) {
               }
             : null,
           signatureVerification: sigCheck,
+          webhookEventId: result.webhookEvent?.id,
+          persistence: {
+            databaseEngine: result.atlasConnected
+              ? 'MongoDB Atlas Connected (Live)'
+              : 'Mock DB Fallback (Offline)',
+            atlasConnected: result.atlasConnected,
+            databaseName: result.mongoDbName || 'wowpos',
+          },
         },
         { headers: corsHeaders }
       );
@@ -481,54 +711,173 @@ export async function POST(req: NextRequest) {
       { headers: corsHeaders }
     );
   } catch (err: any) {
+    const isClientError = Boolean(err?.isClientPayloadError);
+    const httpStatus = isClientError ? 400 : 500;
+    const errorMsg = err?.message || 'Failed to process WooCommerce webhook payload';
+
+    console.error(`[WooCommerce Webhook POST ${httpStatus}]:`, {
+      topic: topicHeader,
+      deliveryId: wcDeliveryId,
+      code: err?.code || (isClientError ? 'CLIENT_ERROR' : 'INTERNAL_ERROR'),
+      error: errorMsg,
+    });
+
     const failedEvent: WebhookEvent = {
-      id: `evt-err-${Date.now()}`,
+      id: `evt-err-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
       source: 'woocommerce',
-      event: 'order.parse_error',
+      event: isClientError ? `${topicHeader} (invalid_payload)` : `${topicHeader} (ingestion_error)`,
       status: 'failed',
-      rawPayload: { error: err?.message, rawText: rawText.slice(0, 1000) },
+      rawPayload: {
+        diagnostics: diagnosticMeta,
+        errorCode: err?.code || (isClientError ? 'CLIENT_ERROR' : 'INTERNAL_ERROR'),
+        error: errorMsg,
+        rawTextPreview: rawText.slice(0, 600),
+      },
       receivedAt,
-      errorMessage: err?.message || 'Error processing WooCommerce payload',
+      errorMessage: errorMsg,
     };
 
-    saveServerWebhookEvent(failedEvent);
-    await saveWebhookEvent(failedEvent);
-
-    broadcastLiveUpdate({
-      type: 'webhook_error',
-      event: failedEvent,
+    await persistWebhookDiagnostic({
+      eventDoc: failedEvent,
+      broadcastType: 'webhook_error',
+      logEntry: {
+        event: isClientError ? 'webhook.invalid_payload' : 'webhook.internal_error',
+        httpStatus,
+        errorCode: err?.code || (isClientError ? 'CLIENT_ERROR' : 'INTERNAL_ERROR'),
+        error: errorMsg,
+        diagnostics: diagnosticMeta,
+      },
     });
 
     return NextResponse.json(
       {
         success: false,
-        error: err?.message || 'Failed to process WooCommerce webhook payload',
+        error: errorMsg,
+        errorCode: err?.code || (isClientError ? 'CLIENT_ERROR' : 'INTERNAL_ERROR'),
+        webhookEventId: failedEvent.id,
         receivedAt,
       },
-      { status: 400, headers: corsHeaders }
+      { status: httpStatus, headers: corsHeaders }
     );
   }
 }
 
 /**
  * GET /api/webhooks/woocommerce
- * Status, instructions, and ping test info
+ * Status, instructions, and safe listener health diagnostics (never returns secrets)
  */
 export async function GET() {
   const mongoConfig = await readServerApiConfigFromMongo();
   const config = { ...(await getApiConfig()), ...(mongoConfig || {}) };
+  const envSecretConfigured = Boolean((process.env.WC_WEBHOOK_SECRET || '').trim());
+  const mongoSecretConfigured = Boolean((config.woocommerceWebhookSecret || '').trim());
+
+  let recentDiagnostics: {
+    mongoConnected: boolean;
+    lastReceivedAt: string | null;
+    lastEvent: string | null;
+    lastStatus: string | null;
+    lastError: string | null;
+    recentFailures24h: number;
+    recentSuccesses24h: number;
+    latestWooOrderId: string | null;
+    latestWooOrderAt: string | null;
+  } = {
+    mongoConnected: false,
+    lastReceivedAt: null,
+    lastEvent: null,
+    lastStatus: null,
+    lastError: null,
+    recentFailures24h: 0,
+    recentSuccesses24h: 0,
+    latestWooOrderId: null,
+    latestWooOrderAt: null,
+  };
+
+  try {
+    const mongoConn = await connectToMongoDB();
+    if (mongoConn) {
+      recentDiagnostics.mongoConnected = true;
+      const sinceIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+      const sinceDate = new Date(Date.now() - 24 * 60 * 60 * 1000);
+
+      const [latestWooEvents, recentLogs, latestWooOrders] = await Promise.all([
+        mongoConn.db
+          .collection('webhook_events')
+          .find({ $or: [{ source: 'woocommerce' }, { invoiceNumber: /^WT-WC-/i }] })
+          .sort({ receivedAt: -1, _id: -1 })
+          .limit(20)
+          .toArray()
+          .catch(() => []),
+        mongoConn.db
+          .collection('webhook_logs')
+          .find({ createdAt: { $gte: sinceDate } })
+          .sort({ createdAt: -1, _id: -1 })
+          .limit(25)
+          .toArray()
+          .catch(() => []),
+        mongoConn.db
+          .collection('orders')
+          .find({ $or: [{ channel: 'woocommerce' }, { invoiceNumber: /^WT-WC-/i }] })
+          .sort({ updatedAt: -1, _id: -1 })
+          .limit(5)
+          .toArray()
+          .catch(() => []),
+      ]);
+
+      const latestEvt = latestWooEvents[0];
+      const latestLog = recentLogs[0];
+      const latestLogError = recentLogs.find((l) => Boolean(l?.error) || (Number(l?.httpStatus) >= 400));
+
+      recentDiagnostics.lastReceivedAt =
+        latestEvt?.receivedAt ||
+        (latestLog?.createdAt instanceof Date
+          ? latestLog.createdAt.toISOString()
+          : latestLog?.createdAt || null);
+      recentDiagnostics.lastEvent = latestEvt?.event || latestLog?.event || null;
+      recentDiagnostics.lastStatus = latestEvt?.status || (latestLog?.httpStatus ? `HTTP ${latestLog.httpStatus}` : null);
+      recentDiagnostics.lastError =
+        latestEvt?.status === 'failed'
+          ? latestEvt?.errorMessage || latestLogError?.error || null
+          : latestLogError?.error || null;
+
+      recentDiagnostics.recentFailures24h = latestWooEvents.filter(
+        (e) => e?.status === 'failed' && String(e?.receivedAt || '') >= sinceIso
+      ).length;
+      recentDiagnostics.recentSuccesses24h = latestWooEvents.filter(
+        (e) => e?.status !== 'failed' && String(e?.receivedAt || '') >= sinceIso
+      ).length;
+
+      const sortedWooOrders = [...latestWooOrders].sort((a, b) => {
+        const tsA = Date.parse(String(a?.createdAt || a?.updatedAt || '')) || 0;
+        const tsB = Date.parse(String(b?.createdAt || b?.updatedAt || '')) || 0;
+        return tsB - tsA;
+      });
+      if (sortedWooOrders[0]) {
+        recentDiagnostics.latestWooOrderId =
+          sortedWooOrders[0].invoiceNumber || sortedWooOrders[0].id || null;
+        recentDiagnostics.latestWooOrderAt =
+          sortedWooOrders[0].createdAt instanceof Date
+            ? sortedWooOrders[0].createdAt.toISOString()
+            : sortedWooOrders[0].createdAt || sortedWooOrders[0].updatedAt || null;
+      }
+    }
+  } catch {
+    // Non-fatal health probe
+  }
 
   return NextResponse.json(
     {
       status: 'online',
       service: 'WOWTEK Pro WooCommerce Webhook Listener',
-      version: '5.0.0 (Delivery-Method-Based Trans Express + Post-DB SMSlenz)',
+      version: '5.1.0 (Atomic Ingestion + Safe Diagnostics + Delivery-Method-Based Trans Express)',
       listenerUrl: '/api/webhooks/woocommerce',
       configuredStoreUrl:
         resolveWooRestCredentials(config).wcUrl || config.woocommerceUrl || 'not_configured',
-      webhookSecretConfigured: Boolean(
-        process.env.WC_WEBHOOK_SECRET || config.woocommerceWebhookSecret
-      ),
+      webhookSecretConfigured: envSecretConfigured || mongoSecretConfigured,
+      secretSource: envSecretConfigured ? 'env' : mongoSecretConfigured ? 'mongo' : 'none',
+      mongoConfigured: isMongoConfigured(),
+      diagnostics: recentDiagnostics,
       signatureHandling: 'HMAC-SHA256 with configurable secret (MongoDB / Env)',
       supportedTopics: [
         'order.created',

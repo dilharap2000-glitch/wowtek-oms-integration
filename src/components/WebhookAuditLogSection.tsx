@@ -132,6 +132,62 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
     loading: boolean;
     error?: string;
   } | null>(null);
+  const [listenerHealth, setListenerHealth] = useState<{
+    webhookSecretConfigured?: boolean;
+    secretSource?: 'env' | 'mongo' | 'none';
+    diagnostics?: {
+      lastReceivedAt?: string | null;
+      lastError?: string | null;
+      recentFailures24h?: number;
+      recentSuccesses24h?: number;
+    };
+  } | null>(null);
+  const [syncingWooStore, setSyncingWooStore] = useState(false);
+
+  const fetchListenerHealth = React.useCallback(async () => {
+    try {
+      const res = await fetch('/api/webhooks/woocommerce', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        setListenerHealth(data);
+      }
+    } catch {
+      // Non-fatal diagnostic fetch
+    }
+  }, []);
+
+  useEffect(() => {
+    if (/woo/i.test(title || '')) {
+      void fetchListenerHealth();
+    }
+  }, [title, fetchListenerHealth]);
+
+  const handleSyncWooStore = async () => {
+    setSyncingWooStore(true);
+    try {
+      const res = await fetch('/api/orders/sync', { cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      await Promise.all([
+        Promise.resolve(onRefreshEvents?.()),
+        fetchListenerHealth(),
+      ]);
+      setOrderActionFeedback({
+        message:
+          data?.message ||
+          (res.ok ? 'WooCommerce store orders checked.' : 'Failed to sync WooCommerce store.'),
+        isError: !res.ok || !data?.success,
+      });
+      setTimeout(() => setOrderActionFeedback(null), 6500);
+    } catch (err: any) {
+      setOrderActionFeedback({
+        message: err?.message || 'Network error checking WooCommerce store.',
+        isError: true,
+      });
+      setTimeout(() => setOrderActionFeedback(null), 6000);
+    } finally {
+      setSyncingWooStore(false);
+    }
+  };
 
   const getEventTargetOrderId = (order: any): string => {
     const candidates = [
@@ -369,7 +425,13 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
   };
 
   const isWooFeed = /woo/i.test(title || '');
-  const safeEvents = (liveEvents || []).filter((e) => (isWooFeed ? isWooItem(e) : true));
+  const safeEvents = [...(liveEvents || [])]
+    .filter((e) => (isWooFeed ? isWooItem(e) : true))
+    .sort((a, b) => {
+      const tsA = Date.parse(String(a?.receivedAt || '')) || 0;
+      const tsB = Date.parse(String(b?.receivedAt || '')) || 0;
+      return tsB - tsA;
+    });
 
   const resolveEffectiveEventState = (evt: WebhookEvent) => {
     const evtInv = normalizeOrderKey(evt.invoiceNumber);
@@ -833,6 +895,11 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
   const skippedCount = safeEvents.filter((e) => e && resolveEffectiveEventState(e).effectiveSkipped).length;
   const processedCount = safeEvents.filter((e) => e && resolveEffectiveEventState(e).effectiveSuccess).length;
   const rebookingCount = safeEvents.filter((e) => e && resolveEffectiveEventState(e).isQueuedForRebooking).length;
+  const failedCount = safeEvents.filter((e) => {
+    if (!e) return false;
+    const eff = resolveEffectiveEventState(e);
+    return e.status === 'failed' || Boolean(eff.effectiveWaybillError);
+  }).length;
 
   return (
     <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden shadow-sm">
@@ -850,11 +917,25 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-medium bg-[var(--badge-ready-bg)] text-[var(--badge-ready-text)]">
               Live Listener Active
             </span>
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-medium bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)]">
-              Policy: Verified Payment + Shipping Method
-            </span>
+            {listenerHealth && (
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-medium bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)]">
+                Secret: {listenerHealth.webhookSecretConfigured ? listenerHealth.secretSource : 'Not set'}
+                {listenerHealth.diagnostics?.lastReceivedAt
+                  ? ` · Last: ${new Date(listenerHealth.diagnostics.lastReceivedAt).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}`
+                  : ''}
+              </span>
+            )}
           </div>
           <p className="text-xs text-[var(--text-secondary)] mt-1">{subtitle}</p>
+          {listenerHealth?.diagnostics?.lastError && (listenerHealth.diagnostics.recentFailures24h || 0) > 0 && (
+            <p className="text-[11px] font-mono text-rose-600 dark:text-rose-400 mt-1">
+              Recent webhook alert ({listenerHealth.diagnostics.recentFailures24h} in 24h):{' '}
+              {listenerHealth.diagnostics.lastError}
+            </p>
+          )}
         </div>
 
         {/* Action Buttons */}
@@ -867,6 +948,19 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
             {copiedUrl ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-[var(--accent-primary)]" />}
             <span>{copiedUrl ? 'Copied URL!' : '/api/webhooks/woocommerce'}</span>
           </button>
+
+          {isWooFeed && (
+            <button
+              type="button"
+              onClick={handleSyncWooStore}
+              disabled={syncingWooStore}
+              className="px-3 py-1.5 bg-[var(--bg-surface)] hover:opacity-90 border border-[var(--border-subtle)] rounded-xl text-xs font-medium text-[var(--text-primary)] transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              title="Pull recent WooCommerce orders directly via REST API"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 text-[var(--accent-primary)] ${syncingWooStore ? 'animate-spin' : ''}`} />
+              <span>{syncingWooStore ? 'Syncing Store...' : 'Sync Woo Store'}</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -908,7 +1002,10 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
 
           {onRefreshEvents && (
             <button
-              onClick={onRefreshEvents}
+              onClick={() => {
+                void onRefreshEvents();
+                void fetchListenerHealth();
+              }}
               className="p-2 text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)] rounded-xl transition-colors cursor-pointer"
               title="Refresh Audit Stream"
             >
@@ -976,6 +1073,19 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
             <span>Rebooking Queue ({rebookingCount})</span>
           </button>
         )}
+        {failedCount > 0 && (
+          <button
+            onClick={() => setFilterStatus('failed')}
+            className={`px-3 py-1 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
+              filterStatus === 'failed'
+                ? 'bg-rose-600 text-white shadow-sm'
+                : 'text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50'
+            }`}
+          >
+            <AlertTriangle className="w-3 h-3" />
+            <span>Failed / Errors ({failedCount})</span>
+          </button>
+        )}
       </div>
 
       {/* Mobile Card List (Phone UI) */}
@@ -1001,11 +1111,23 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
                       {evt.invoiceNumber || evt.id}
                     </span>
                     <span className="text-[10px] font-mono text-[var(--text-secondary)]">
-                      {evt.source}
+                      {evt.event}
                     </span>
-                    {eff.effectiveCourierStatus === 'READY_FOR_REBOOKING' && !eff.effectiveTracking && (
+                    {eff.effectiveSkipped ? (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold font-mono bg-[var(--badge-pending-bg)] text-[var(--badge-pending-text)]">
+                        Skipped (Pending Payment)
+                      </span>
+                    ) : eff.effectiveCourierStatus === 'READY_FOR_REBOOKING' && !eff.effectiveTracking ? (
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold font-mono bg-purple-100 text-purple-800 dark:bg-purple-500/20 dark:text-purple-300">
                         Ready for Rebooking
+                      </span>
+                    ) : eff.effectiveSuccess ? (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold font-mono bg-[var(--badge-ready-bg)] text-[var(--badge-ready-text)]">
+                        {eff.effectiveTracking ? `Booked · ${eff.effectiveTracking}` : 'Processed'}
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold font-mono bg-rose-100 text-rose-700 dark:bg-rose-950/80 dark:text-rose-300">
+                        Failed / Rejected
                       </span>
                     )}
                   </div>
@@ -1013,9 +1135,20 @@ export const WebhookAuditLogSection: React.FC<WebhookAuditLogSectionProps> = ({
                     {evt.amount !== undefined ? `Rs. ${evt.amount.toLocaleString()}` : '-'}
                   </span>
                 </div>
+                {evt.errorMessage && (evt.status === 'failed' || eff.effectiveWaybillError) && (
+                  <div className="text-[11px] font-mono text-rose-600 dark:text-rose-400 truncate">
+                    {evt.errorMessage}
+                  </div>
+                )}
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-xs text-[var(--text-secondary)] truncate">
-                    {evt.customerName || 'Listener Ping / System Handshake'}
+                    {evt.customerName || 'Listener Ping / System Handshake'} ·{' '}
+                    {evt.receivedAt
+                      ? new Date(evt.receivedAt).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })
+                      : ''}
                   </div>
                   <OrderActionCell
                     orderId={rowLoadKey}

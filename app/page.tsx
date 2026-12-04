@@ -291,6 +291,7 @@ export default function WowtekProApp() {
               data.type === 'order_failed' ||
               data.type === 'order_fulfillment_resolved'
             ) {
+              latestAppliedSyncSeqRef.current = ++syncSeqRef.current;
               if (data.order) {
                 setOrders((prev) => [
                   data.order,
@@ -323,6 +324,7 @@ export default function WowtekProApp() {
               data.type === 'webhook_skipped' ||
               data.type === 'uber_store_provisioning_event'
             ) {
+              latestAppliedSyncSeqRef.current = ++syncSeqRef.current;
               if (data.event) {
                 setWebhookEvents((prev) => [
                   data.event,
@@ -330,6 +332,7 @@ export default function WowtekProApp() {
                 ]);
               }
             } else if (data.type === 'waybill_saved' && data.waybill) {
+              latestAppliedSyncSeqRef.current = ++syncSeqRef.current;
               setWaybills((prev) => [
                 data.waybill,
                 ...prev.filter(
@@ -1009,23 +1012,7 @@ export default function WowtekProApp() {
   };
 
   const handleRefreshWebhookEvents = async () => {
-    try {
-      const liveRes = await fetch('/api/sync/live', { cache: 'no-store' });
-      if (liveRes.ok) {
-        const liveData = await liveRes.json();
-        if (Array.isArray(liveData.orders)) {
-          setOrders(liveData.orders);
-        }
-        if (Array.isArray(liveData.waybills)) {
-          setWaybills(liveData.waybills);
-        }
-        if (Array.isArray(liveData.webhookEvents)) {
-          setWebhookEvents(liveData.webhookEvents);
-        }
-      }
-    } catch {
-      // Graceful fallback
-    }
+    await syncServerData(true);
   };
 
   const handleSyncOrderStatus = (rawOrder: any, nextStatus: Order['status']) => {

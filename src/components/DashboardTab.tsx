@@ -764,8 +764,35 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     });
   }, [safeOrders, safeWebhookEvents, extractNormalizedOrderKeys]);
   const posOrders = safeOrders.filter((o) => /pos/i.test(String(o?.channel || '')) || o?.isPosSale);
-  const invoiceTableOrders = safeOrders.filter((o) => !isPingRow(o));
-  const wooWebhookRows = safeWebhookEvents.filter((evt) => isWooItem(evt));
+  const invoiceTableOrders = React.useMemo(() => {
+    const parseTs = (val: unknown): number => {
+      if (val instanceof Date) return Number.isNaN(val.getTime()) ? 0 : val.getTime();
+      if (typeof val === 'string' && val.trim()) {
+        const t = Date.parse(val.trim());
+        return Number.isNaN(t) ? 0 : t;
+      }
+      return 0;
+    };
+    return [...safeOrders]
+      .filter((o) => !isPingRow(o))
+      .sort((a, b) => {
+        const tsA = parseTs(a.createdAt) || parseTs(a.updatedAt);
+        const tsB = parseTs(b.createdAt) || parseTs(b.updatedAt);
+        if (tsB !== tsA) return tsB - tsA;
+        return parseTs(b.updatedAt) - parseTs(a.updatedAt);
+      });
+  }, [safeOrders]);
+  const wooWebhookRows = React.useMemo(
+    () =>
+      [...safeWebhookEvents]
+        .filter((evt) => isWooItem(evt))
+        .sort((a, b) => {
+          const tsA = Date.parse(String(a?.receivedAt || '')) || 0;
+          const tsB = Date.parse(String(b?.receivedAt || '')) || 0;
+          return tsB - tsA;
+        }),
+    [safeWebhookEvents]
+  );
 
   const pendingWaybills = safeWaybills.filter((w) => w?.status === 'Queued' || w?.status === 'Manifested');
   const activeWarranties = safeWarranties.filter((w) => w?.status === 'Active');

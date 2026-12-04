@@ -18,19 +18,37 @@ const NO_CACHE_HEADERS = {
 
 export async function GET() {
   const mongoConfigured = isMongoConfigured();
+  const toEpochMs = (val: unknown): number => {
+    if (val instanceof Date) return Number.isNaN(val.getTime()) ? 0 : val.getTime();
+    if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+    if (typeof val === 'string' && val.trim()) {
+      const t = Date.parse(val.trim());
+      return Number.isNaN(t) ? 0 : t;
+    }
+    return 0;
+  };
   try {
     const mongoConn = await connectToMongoDB();
     if (mongoConn) {
       const orders = await mongoConn.db
         .collection('orders')
         .find({})
-        .sort({ createdAt: -1, _id: -1 })
+        .sort({ _id: -1 })
         .toArray();
-      const cleanOrders = orders.map(({ _id, ...rest }) => ({
-        ...rest,
-        _id: _id.toString(),
-        id: (rest as Partial<Order>).id || _id.toString(),
-      })) as unknown as Order[];
+      const cleanOrders = orders
+        .map(({ _id, ...rest }) => ({
+          ...rest,
+          ...(rest.createdAt instanceof Date ? { createdAt: rest.createdAt.toISOString() } : {}),
+          ...(rest.updatedAt instanceof Date ? { updatedAt: rest.updatedAt.toISOString() } : {}),
+          _id: _id.toString(),
+          id: (rest as Partial<Order>).id || _id.toString(),
+        }))
+        .sort((a: any, b: any) => {
+          const tsA = toEpochMs(a.createdAt) || toEpochMs(a.updatedAt);
+          const tsB = toEpochMs(b.createdAt) || toEpochMs(b.updatedAt);
+          if (tsB !== tsA) return tsB - tsA;
+          return toEpochMs(b.updatedAt) - toEpochMs(a.updatedAt);
+        }) as unknown as Order[];
       return NextResponse.json(cleanOrders, { headers: NO_CACHE_HEADERS });
     }
     if (mongoConfigured) {
@@ -399,7 +417,7 @@ export async function POST(req: NextRequest) {
         profitStatus: isAnyItemPending ? 'Pending' : 'Calculated',
         hasUnregisteredItems: processedItems.some((it) => it.costPrice <= 0),
         unregisteredItemsCount: processedItems.filter((it) => it.costPrice <= 0).length,
-        createdAt: new Date(),
+        createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };
 
@@ -556,7 +574,7 @@ export async function POST(req: NextRequest) {
       status: 'Completed',
       profitStatus: 'Calculated',
       channel: body.channel || 'POS',
-      createdAt: body.createdAt ? new Date(body.createdAt) : new Date(),
+      createdAt: body.createdAt ? new Date(body.createdAt).toISOString() : new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
 

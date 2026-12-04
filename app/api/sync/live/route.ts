@@ -14,11 +14,28 @@ const NO_CACHE_HEADERS = {
   'Surrogate-Control': 'no-store',
 };
 
+function toEpochMs(val: unknown): number {
+  if (val instanceof Date) return Number.isNaN(val.getTime()) ? 0 : val.getTime();
+  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+  if (typeof val === 'string' && val.trim()) {
+    const t = Date.parse(val.trim());
+    return Number.isNaN(t) ? 0 : t;
+  }
+  return 0;
+}
+
+function normalizeIsoTimestamp(val: unknown): string | undefined {
+  if (val instanceof Date && !Number.isNaN(val.getTime())) return val.toISOString();
+  if (typeof val === 'string' && val.trim()) return val;
+  return undefined;
+}
+
 /**
  * GET /api/sync/live
  * Fast live synchronization endpoint used by client-side dashboard polling.
  * Connects directly to MongoDB Atlas as primary source of truth,
- * and avoids returning stale process-local orders when Atlas is configured but unavailable.
+ * normalizes mixed BSON Date vs ISO string timestamps cleanly, and ensures
+ * WooCommerce orders & webhook events are never crowded out by other channels.
  */
 export async function GET() {
   const store = getServerStore();
@@ -37,26 +54,61 @@ export async function GET() {
       atlasConnected = true;
       mongoDbName = mongoConn.db.databaseName;
 
-      // Query live collections directly from MongoDB Atlas
-      const [orderDocs, waybillDocs, eventDocs, storeDocs, productDocs] = await Promise.all([
+      // Query live collections directly from MongoDB Atlas, explicitly ensuring WooCommerce
+      // orders & events are fetched alongside general recent documents (avoids BSON Date > String sort skew).
+      const [
+        generalOrderDocs,
+        wooOrderDocs,
+        waybillDocs,
+        generalEventDocs,
+        wooEventDocs,
+        storeDocs,
+        productDocs,
+      ] = await Promise.all([
         mongoConn.db
           .collection('orders')
           .find({})
-          .sort({ createdAt: -1, _id: -1 })
-          .limit(100)
+          .sort({ _id: -1 })
+          .limit(200)
           .toArray(),
+        mongoConn.db
+          .collection('orders')
+          .find({
+            $or: [
+              { channel: 'woocommerce' },
+              { wcOrderId: { $exists: true } },
+              { invoiceNumber: /^WT-WC-/i },
+            ],
+          })
+          .sort({ updatedAt: -1, _id: -1 })
+          .limit(100)
+          .toArray()
+          .catch(() => []),
         mongoConn.db
           .collection('waybills')
           .find({})
-          .sort({ bookingDate: -1 })
-          .limit(100)
+          .sort({ _id: -1 })
+          .limit(120)
           .toArray()
           .catch(() => []),
         mongoConn.db
           .collection('webhook_events')
           .find({})
           .sort({ receivedAt: -1, _id: -1 })
-          .limit(50)
+          .limit(100)
+          .toArray()
+          .catch(() => []),
+        mongoConn.db
+          .collection('webhook_events')
+          .find({
+            $or: [
+              { source: 'woocommerce' },
+              { invoiceNumber: /^WT-WC-/i },
+              { event: /woo|order\.|webhook\./i },
+            ],
+          })
+          .sort({ receivedAt: -1, _id: -1 })
+          .limit(80)
           .toArray()
           .catch(() => []),
         mongoConn.db
@@ -71,20 +123,58 @@ export async function GET() {
           .catch(() => []),
       ]);
 
-      atlasOrders = orderDocs.map(({ _id, ...rest }) => ({
-        ...rest,
-        _id: _id.toString(),
-        id: (rest as Partial<Order>).id || _id.toString(),
-      })) as unknown as Order[];
+      const mergedOrdersMap = new Map<string, Order>();
+      for (const doc of [...wooOrderDocs, ...generalOrderDocs]) {
+        const { _id, ...rest } = doc;
+        const oid = (rest as Partial<Order>).id || _id.toString();
+        const existing = mergedOrdersMap.get(oid);
+        const normalizedCreatedAt = normalizeIsoTimestamp(rest.createdAt);
+        const normalizedUpdatedAt = normalizeIsoTimestamp(rest.updatedAt);
+        const candidate = {
+          ...rest,
+          ...(normalizedCreatedAt ? { createdAt: normalizedCreatedAt } : {}),
+          ...(normalizedUpdatedAt ? { updatedAt: normalizedUpdatedAt } : {}),
+          _id: _id.toString(),
+          id: oid,
+        } as unknown as Order;
+        if (!existing) {
+          mergedOrdersMap.set(oid, candidate);
+        }
+      }
+
+      atlasOrders = Array.from(mergedOrdersMap.values())
+        .sort((a, b) => {
+          const tsA = toEpochMs(a.createdAt) || toEpochMs(a.updatedAt);
+          const tsB = toEpochMs(b.createdAt) || toEpochMs(b.updatedAt);
+          if (tsB !== tsA) return tsB - tsA;
+          return toEpochMs(b.updatedAt) - toEpochMs(a.updatedAt);
+        })
+        .slice(0, 150);
+
       atlasWaybills = waybillDocs.map(({ _id, ...rest }) => ({
         ...rest,
         id: (rest as Partial<TransExpressWaybill>).id || _id.toString(),
       })) as TransExpressWaybill[];
-      atlasEvents = eventDocs.map(({ _id, ...rest }) => ({
-        ...rest,
-        _id: _id.toString(),
-        id: (rest as Partial<WebhookEvent>).id || _id.toString(),
-      })) as unknown as WebhookEvent[];
+
+      const mergedEventsMap = new Map<string, WebhookEvent>();
+      for (const doc of [...wooEventDocs, ...generalEventDocs]) {
+        const { _id, ...rest } = doc;
+        const eid = (rest as Partial<WebhookEvent>).id || _id.toString();
+        const normalizedReceivedAt = normalizeIsoTimestamp(rest.receivedAt);
+        if (!mergedEventsMap.has(eid)) {
+          mergedEventsMap.set(eid, {
+            ...rest,
+            ...(normalizedReceivedAt ? { receivedAt: normalizedReceivedAt } : {}),
+            _id: _id.toString(),
+            id: eid,
+          } as unknown as WebhookEvent);
+        }
+      }
+
+      atlasEvents = Array.from(mergedEventsMap.values())
+        .sort((a, b) => toEpochMs(b.receivedAt) - toEpochMs(a.receivedAt))
+        .slice(0, 120);
+
       if (storeDocs && storeDocs.length > 0) {
         atlasStores = storeDocs.map(({ _id, ...rest }) => ({
           ...rest,
@@ -185,6 +275,9 @@ export async function POST(req: NextRequest) {
       const extraTrackings = Array.isArray(body.trackingNumbers)
         ? body.trackingNumbers.map((v: unknown) => String(v).trim()).filter(Boolean)
         : [];
+      const webhookEventIds = Array.isArray(body.webhookEventIds)
+        ? body.webhookEventIds.map((v: unknown) => String(v).trim()).filter(Boolean)
+        : [];
       const invoices = wcOrderIds.map((id: string) => `WT-WC-${id}`);
       const orderIds = wcOrderIds.map((id: string) => `ord-wc-${id}`);
 
@@ -204,37 +297,71 @@ export async function POST(req: NextRequest) {
       store.webhookEvents = store.webhookEvents.filter(
         (e) =>
           !invoices.includes(e.invoiceNumber || '') &&
-          !orderIds.includes(e.orderId || '')
+          !orderIds.includes(e.orderId || '') &&
+          !webhookEventIds.includes(e.id)
       );
 
       const mongoConn = await connectToMongoDB().catch(() => null);
-      if (mongoConn && wcOrderIds.length > 0) {
+      if (mongoConn && (wcOrderIds.length > 0 || webhookEventIds.length > 0)) {
         const db = mongoConn.db;
-        await Promise.all([
-          db.collection('orders').deleteMany({
-            $or: [
-              { wcOrderId: { $in: wcOrderIds } },
-              { invoiceNumber: { $in: invoices } },
-              { id: { $in: orderIds } },
-            ],
-          }),
-          db.collection('waybills').deleteMany({
-            $or: [
-              { wcOrderId: { $in: wcOrderIds } },
-              { orderId: { $in: orderIds } },
-              ...(extraTrackings.length > 0 ? [{ trackingNumber: { $in: extraTrackings } }] : []),
-            ],
-          }),
-          db.collection('webhook_events').deleteMany({
-            $or: [{ invoiceNumber: { $in: invoices } }, { orderId: { $in: orderIds } }],
-          }),
-          db.collection('sms_notifications').deleteMany({
-            wcOrderId: { $in: wcOrderIds },
-          }),
-        ]);
+        const ops: Promise<any>[] = [];
+
+        if (wcOrderIds.length > 0) {
+          ops.push(
+            db.collection('orders').deleteMany({
+              $or: [
+                { wcOrderId: { $in: wcOrderIds } },
+                { invoiceNumber: { $in: invoices } },
+                { id: { $in: orderIds } },
+              ],
+            }),
+            db.collection('waybills').deleteMany({
+              $or: [
+                { wcOrderId: { $in: wcOrderIds } },
+                { orderId: { $in: orderIds } },
+                ...(extraTrackings.length > 0 ? [{ trackingNumber: { $in: extraTrackings } }] : []),
+              ],
+            }),
+            db.collection('sms_notifications').deleteMany({
+              wcOrderId: { $in: wcOrderIds },
+            })
+          );
+        }
+
+        const eventFilters: Record<string, any>[] = [];
+        if (wcOrderIds.length > 0) {
+          eventFilters.push({ invoiceNumber: { $in: invoices } }, { orderId: { $in: orderIds } });
+        }
+        if (webhookEventIds.length > 0) {
+          eventFilters.push({ id: { $in: webhookEventIds } });
+        }
+        if (eventFilters.length > 0) {
+          ops.push(db.collection('webhook_events').deleteMany({ $or: eventFilters }));
+        }
+
+        const logFilters: Record<string, any>[] = [];
+        if (wcOrderIds.length > 0) {
+          logFilters.push(
+            { wcOrderId: { $in: wcOrderIds } },
+            { orderId: { $in: wcOrderIds } },
+            { orderId: { $in: orderIds } },
+            { invoiceNumber: { $in: invoices } }
+          );
+        }
+        if (webhookEventIds.length > 0) {
+          logFilters.push({ webhookEventId: { $in: webhookEventIds } });
+        }
+        if (logFilters.length > 0) {
+          ops.push(db.collection('webhook_logs').deleteMany({ $or: logFilters }));
+        }
+
+        await Promise.all(ops);
       }
 
-      return NextResponse.json({ success: true, cleaned: wcOrderIds.length });
+      return NextResponse.json({
+        success: true,
+        cleaned: wcOrderIds.length + webhookEventIds.length,
+      });
     }
 
     const store = getServerStore();

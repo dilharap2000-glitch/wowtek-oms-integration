@@ -1,4 +1,4 @@
-import { connectToMongoDB } from '@/lib/mongodb';
+import { connectToMongoDB, isMongoConfigured } from '@/lib/mongodb';
 import {
   getApiConfig,
   getProducts,
@@ -64,6 +64,11 @@ export interface ProcessWooOrderOptions {
   skipWooRestCheck?: boolean;
   forceWooRestCheck?: boolean;
   webhookSignatureVerified?: boolean;
+  webhookMeta?: {
+    wcWebhookId?: string;
+    wcDeliveryId?: string;
+    wcSource?: string;
+  };
 }
 
 export interface ProcessWooOrderResult {
@@ -112,6 +117,36 @@ function buildSafeMongoUpdate(
     unsetObj[k] = '';
   }
   return { $set: setObj, $unset: unsetObj };
+}
+
+function normalizeWooTimestamp(
+  existingVal: unknown,
+  dateGmt: unknown,
+  dateLocal: unknown,
+  fallbackIso: string
+): string {
+  if (existingVal instanceof Date && !Number.isNaN(existingVal.getTime())) {
+    return existingVal.toISOString();
+  }
+  if (typeof existingVal === 'string' && existingVal.trim()) {
+    const parsed = Date.parse(existingVal.trim());
+    if (!Number.isNaN(parsed)) return new Date(parsed).toISOString();
+  }
+
+  const gmtStr = typeof dateGmt === 'string' ? dateGmt.trim() : '';
+  if (gmtStr) {
+    const withTz = /([zZ]|[+-]\d{2}:?\d{2})$/.test(gmtStr) ? gmtStr : `${gmtStr}Z`;
+    const parsedGmt = Date.parse(withTz);
+    if (!Number.isNaN(parsedGmt)) return new Date(parsedGmt).toISOString();
+  }
+
+  const localStr = typeof dateLocal === 'string' ? dateLocal.trim() : '';
+  if (localStr) {
+    const parsedLocal = Date.parse(localStr);
+    if (!Number.isNaN(parsedLocal)) return new Date(parsedLocal).toISOString();
+  }
+
+  return fallbackIso;
 }
 
 async function resolveHistoricalSkippedWebhookEvents(params: {
@@ -309,6 +344,10 @@ async function processWooOrderWithCourierImpl(
       }
       if (foundOrder) existingOrder = foundOrder;
       if (foundWaybill) existingWaybill = foundWaybill;
+    } else if (isMongoConfigured()) {
+      throw new Error(
+        'MongoDB database is configured but unavailable; refusing to silently discard WooCommerce order.'
+      );
     } else {
       const store = getServerStore();
       if (!existingOrder) {
@@ -332,7 +371,91 @@ async function processWooOrderWithCourierImpl(
         ) || null;
     }
   } catch (err: any) {
+    if (isMongoConfigured() && !mongoConn) {
+      throw err;
+    }
     console.warn('[WooCourierPipeline] MongoDB pre-check error:', err?.message || err);
+  }
+
+  // Persist atomic baseline order record & receipt log IMMEDIATELY before slow REST/Courier API calls
+  // so no incoming WooCommerce webhook order is ever dropped due to timeout or downstream exception.
+  const preStableOrderId = existingOrder?.id || `ord-wc-${wcOrderId}`;
+  const quickBilling = rawOrderObj?.billing || {};
+  const quickShipping = rawOrderObj?.shipping || {};
+  const quickCustomerName =
+    `${quickShipping.first_name || quickBilling.first_name || 'Online'} ${
+      quickShipping.last_name || quickBilling.last_name || 'Customer'
+    }`.trim() || 'Online Customer';
+  const quickPhone = String(
+    quickBilling.phone || quickShipping.phone || rawOrderObj?.customer_phone || ''
+  ).trim();
+  const quickAddress = String(
+    quickShipping.address_1 || quickBilling.address_1 || rawOrderObj?.shipping_address || ''
+  ).trim();
+  const quickCity = String(quickShipping.city || quickBilling.city || '').trim() || 'Colombo';
+  const quickTotal = parseFloat(rawOrderObj?.total || '0') || 0;
+  const quickCreatedAt = normalizeWooTimestamp(
+    existingOrder?.createdAt,
+    rawOrderObj?.date_created_gmt,
+    rawOrderObj?.date_created,
+    receivedAt
+  );
+
+  if (mongoConn) {
+    const baselineInsert: Record<string, any> = {
+      id: preStableOrderId,
+      orderId: preStableOrderId,
+      invoiceNumber,
+      wcOrderId,
+      wcStatus: String(rawOrderObj?.status || 'pending'),
+      channel: 'woocommerce',
+      channelName: 'WooCommerce Store',
+      paymentGateway: String(rawOrderObj?.payment_method || 'unknown'),
+      paymentGatewayName: String(
+        rawOrderObj?.payment_method_title || rawOrderObj?.payment_method || 'WooCommerce'
+      ),
+      customerName: quickCustomerName,
+      customerPhone: quickPhone,
+      deliveryAddress: quickAddress,
+      city: quickCity,
+      grossTotal: quickTotal,
+      status: 'Pending',
+      isPaid: false,
+      waybillGenerated: false,
+      courierStatus: 'INGESTING',
+      createdAt: quickCreatedAt,
+    };
+
+    await mongoConn.db.collection('orders').updateOne(
+      { $or: [{ id: preStableOrderId }, { invoiceNumber }] },
+      {
+        $setOnInsert: baselineInsert,
+        $set: {
+          updatedAt: receivedAt,
+          lastWebhookTopic: eventTopic,
+          lastWebhookReceivedAt: receivedAt,
+          ...(opts.webhookMeta ? { lastWebhookMeta: opts.webhookMeta } : {}),
+        },
+      },
+      { upsert: true }
+    );
+
+    await mongoConn.db
+      .collection('webhook_logs')
+      .insertOne({
+        event: 'webhook.received',
+        topic: eventTopic,
+        wcOrderId,
+        orderId: preStableOrderId,
+        invoiceNumber,
+        wcStatus: String(rawOrderObj?.status || 'unknown'),
+        deliveryId: opts.webhookMeta?.wcDeliveryId || null,
+        webhookId: opts.webhookMeta?.wcWebhookId || null,
+        createdAt: new Date(),
+      })
+      .catch((logErr: any) => {
+        console.warn('[WooCourierPipeline] Non-fatal webhook_logs insert warning:', logErr?.message || logErr);
+      });
   }
 
   // Evaluate eligibility + authoritative WooCommerce REST payment truth
@@ -651,7 +774,12 @@ async function processWooOrderWithCourierImpl(
       lastWooRestCheckAt: receivedAt,
       lastWooRestVerified: Boolean(eligibility.verifiedViaWooRest),
       paymentDiagnostics,
-      createdAt: existingOrder?.createdAt || effectiveRaw?.date_created || receivedAt,
+      createdAt: normalizeWooTimestamp(
+        existingOrder?.createdAt,
+        effectiveRaw?.date_created_gmt,
+        effectiveRaw?.date_created,
+        receivedAt
+      ),
       updatedAt: receivedAt,
       notes: `Live WooCommerce Order #${wcOrderId} (WC: ${eligibility.paymentTruth.wcStatus}). ${skipReason}`.trim(),
     };
@@ -693,14 +821,21 @@ async function processWooOrderWithCourierImpl(
           buildSafeMongoUpdate(syncEvent),
           { upsert: true }
         ),
-        mongoConn.db.collection('webhook_logs').insertOne({
+      ]);
+
+      await mongoConn.db
+        .collection('webhook_logs')
+        .insertOne({
           event: isTerminal ? 'order.status_synced' : 'order.skipped',
           orderId: wcOrderId,
+          invoiceNumber,
           status: eligibility.paymentTruth.wcStatus,
           reason: skipReason,
           createdAt: new Date(),
-        }),
-      ]).catch(() => {});
+        })
+        .catch((logErr: any) => {
+          console.warn('[WooCourierPipeline] webhook_logs insert warning:', logErr?.message || logErr);
+        });
 
       if (isTerminal) {
         await resolveHistoricalSkippedWebhookEvents({
@@ -852,7 +987,12 @@ async function processWooOrderWithCourierImpl(
       lastWooRestCheckAt: receivedAt,
       lastWooRestVerified: Boolean(eligibility.verifiedViaWooRest),
       paymentDiagnostics,
-      createdAt: existingOrder?.createdAt || effectiveRaw?.date_created || receivedAt,
+      createdAt: normalizeWooTimestamp(
+        existingOrder?.createdAt,
+        effectiveRaw?.date_created_gmt,
+        effectiveRaw?.date_created,
+        receivedAt
+      ),
       updatedAt: receivedAt,
     };
 
@@ -874,7 +1014,7 @@ async function processWooOrderWithCourierImpl(
           buildSafeMongoUpdate(recoveredWaybill),
           { upsert: true }
         ),
-      ]).catch(() => {});
+      ]);
     }
 
     saveServerOrder(recoveredOrder);
@@ -1042,7 +1182,12 @@ async function processWooOrderWithCourierImpl(
       lastWooRestCheckAt: receivedAt,
       lastWooRestVerified: Boolean(eligibility.verifiedViaWooRest),
       paymentDiagnostics,
-      createdAt: existingOrder?.createdAt || effectiveRaw?.date_created || receivedAt,
+      createdAt: normalizeWooTimestamp(
+        existingOrder?.createdAt,
+        effectiveRaw?.date_created_gmt,
+        effectiveRaw?.date_created,
+        receivedAt
+      ),
       updatedAt: receivedAt,
     };
 
@@ -1185,7 +1330,12 @@ async function processWooOrderWithCourierImpl(
       lastWooRestVerified: Boolean(eligibility.verifiedViaWooRest),
       paymentDiagnostics,
       smsConfirmationSent: false,
-      createdAt: existingOrder?.createdAt || effectiveRaw?.date_created || receivedAt,
+      createdAt: normalizeWooTimestamp(
+        existingOrder?.createdAt,
+        effectiveRaw?.date_created_gmt,
+        effectiveRaw?.date_created,
+        receivedAt
+      ),
       updatedAt: receivedAt,
       notes: `Live WooCommerce Order #${wcOrderId}. ${eligibility.reason}. ${effectiveRaw?.customer_note || ''}`.trim(),
     };
@@ -1231,9 +1381,7 @@ async function processWooOrderWithCourierImpl(
           buildSafeMongoUpdate(excludedEvent),
           { upsert: true }
         ),
-      ]).catch((err) => {
-        console.warn('[WooCourierPipeline] Excluded order MongoDB write error:', err?.message || err);
-      });
+      ]);
 
       await resolveHistoricalSkippedWebhookEvents({
         mongoConn,
@@ -1325,7 +1473,12 @@ async function processWooOrderWithCourierImpl(
       lastWooRestVerified: Boolean(eligibility.verifiedViaWooRest),
       paymentDiagnostics,
       smsConfirmationSent: false,
-      createdAt: existingOrder?.createdAt || effectiveRaw?.date_created || receivedAt,
+      createdAt: normalizeWooTimestamp(
+        existingOrder?.createdAt,
+        effectiveRaw?.date_created_gmt,
+        effectiveRaw?.date_created,
+        receivedAt
+      ),
       updatedAt: receivedAt,
       notes: `Live WooCommerce Order #${wcOrderId}. [MANUAL REVIEW REQUIRED] ${eligibility.reason} ${effectiveRaw?.customer_note || ''}`.trim(),
     };
@@ -1371,7 +1524,11 @@ async function processWooOrderWithCourierImpl(
           buildSafeMongoUpdate(manualReviewEvent),
           { upsert: true }
         ),
-        mongoConn.db.collection('webhook_logs').insertOne({
+      ]);
+
+      await mongoConn.db
+        .collection('webhook_logs')
+        .insertOne({
           event: 'order.manual_review',
           orderId: manualReviewOrder.id,
           invoiceNumber,
@@ -1380,10 +1537,10 @@ async function processWooOrderWithCourierImpl(
           shippingMethodTitle: eligibility.shippingMethodTitle,
           reason: eligibility.reason,
           createdAt: new Date(),
-        }),
-      ]).catch((err) => {
-        console.warn('[WooCourierPipeline] Manual review MongoDB write error:', err?.message || err);
-      });
+        })
+        .catch((logErr: any) => {
+          console.warn('[WooCourierPipeline] Manual review log insert warning:', logErr?.message || logErr);
+        });
 
       await resolveHistoricalSkippedWebhookEvents({
         mongoConn,
@@ -1469,7 +1626,12 @@ async function processWooOrderWithCourierImpl(
       lastWooRestCheckAt: receivedAt,
       lastWooRestVerified: Boolean(eligibility.verifiedViaWooRest),
       paymentDiagnostics,
-      createdAt: existingOrder?.createdAt || effectiveRaw?.date_created || receivedAt,
+      createdAt: normalizeWooTimestamp(
+        existingOrder?.createdAt,
+        effectiveRaw?.date_created_gmt,
+        effectiveRaw?.date_created,
+        receivedAt
+      ),
       updatedAt: receivedAt,
     };
 
@@ -1743,7 +1905,12 @@ async function processWooOrderWithCourierImpl(
       courierDecision: eligibility.decision,
       courierDecisionReason: eligibility.reason,
       courierCodAmount: eligibility.codAmount,
-      createdAt: existingOrder?.createdAt || effectiveRaw?.date_created || receivedAt,
+      createdAt: normalizeWooTimestamp(
+        existingOrder?.createdAt,
+        effectiveRaw?.date_created_gmt,
+        effectiveRaw?.date_created,
+        receivedAt
+      ),
       updatedAt: receivedAt,
       waybillGenerated: Boolean(realWaybill),
       waybillNumber: realWaybill?.trackingNumber,
@@ -1870,7 +2037,8 @@ async function processWooOrderWithCourierImpl(
         await Promise.all(mongoOps);
         atlasConnected = true;
       } catch (mongoErr: any) {
-        console.warn('[WooCourierPipeline] MongoDB write error:', mongoErr?.message || mongoErr);
+        console.error('[WooCourierPipeline] MongoDB write error:', mongoErr?.message || mongoErr);
+        throw new Error(`MongoDB order persistence failed: ${mongoErr?.message || 'Unknown error'}`);
       }
     }
 
@@ -1982,13 +2150,14 @@ async function processWooOrderWithCourierImpl(
     };
 
     if (mongoConn) {
-      await Promise.all([
-        mongoConn.db.collection('webhook_events').updateOne(
-          { id: webhookEvent.id },
-          buildSafeMongoUpdate(webhookEvent),
-          { upsert: true }
-        ),
-        mongoConn.db.collection('webhook_logs').insertOne({
+      await mongoConn.db.collection('webhook_events').updateOne(
+        { id: webhookEvent.id },
+        buildSafeMongoUpdate(webhookEvent),
+        { upsert: true }
+      );
+      await mongoConn.db
+        .collection('webhook_logs')
+        .insertOne({
           event: realWaybill ? 'order.processed' : 'waybill.failed',
           orderId: newOrder.id,
           invoiceNumber: newOrder.invoiceNumber,
@@ -1997,8 +2166,10 @@ async function processWooOrderWithCourierImpl(
           smsCampaignId: smsCampaignId || null,
           error: teResult.errorMessage || null,
           createdAt: new Date(),
-        }),
-      ]).catch(() => {});
+        })
+        .catch((logErr: any) => {
+          console.warn('[WooCourierPipeline] webhook_logs insert warning:', logErr?.message || logErr);
+        });
     }
 
     saveServerWebhookEvent(webhookEvent);
